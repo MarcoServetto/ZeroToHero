@@ -1,0 +1,98 @@
+Dynamic window icon
+
+A GUI whose code changes the icon of a window at any time, with any image, on every Linux desk, with no file installed before the program runs.
+Run it from this folder with JDK 26:
+  java -ea --enable-native-access=ALL-UNNAMED Launch.java
+Keys: 1-6 change the icon, ctrl+shift+F toggles full screen, D decorated, U undecorated, Esc closes.
+`java ... Launch.java <folder>` runs a scripted sequence instead: Demo writes a marker file into <folder> at each step and waits for <step>.shot.
+-DcompileMillis=<n> makes Launch wait n milliseconds before starting the GUI, as a launcher that compiles first.
+
+# Terms
+
+The 'window icon' is the image a program gives a window with Frame.setIconImage: the X11 property _NET_WM_ICON.
+The 'desk icon' of a window is the icon the desk shows for that window in its dock, taskbar or task switcher.
+A 'desktop entry' is a .desktop file in an applications folder.
+A desktop entry 'matches' a window when the StartupWMClass of the desktop entry is the WM_CLASS of the window.
+
+# The desks
+
+GNOME and COSMIC take the desk icon from the desktop entry matching the window, and show a generic icon when no desktop entry matches.
+GNOME and COSMIC never show the window icon.
+KDE Plasma, Cinnamon, MATE, XFCE and LXQt show the window icon.
+sway, i3 and Hyprland show no desk icon.
+GNOME, COSMIC, KDE Plasma and Cinnamon follow a change of the WM_CLASS of a shown window.
+
+GNOME 50:
+- reads a new or changed desktop entry 5 s after the first file change in an applications folder (shell-app-cache.c);
+- keeps the image of an icon file path until the icon theme changes: a new image needs a new path (st-texture-cache.c);
+- gives a window that no desktop entry matches the desk icon of another window of the same process, and looks at that window again only when its WM_CLASS changes (shell-window-tracker.c);
+- re-reads the windows that no desktop entry matches each time it reads the applications folders (shell-app-system.c).
+COSMIC reads a desktop entry when a window with a new WM_CLASS appears.
+The task switcher of COSMIC reads the desktop entries once, when it starts: a desktop entry made after that shows a generic icon there, with every design below.
+
+PreLoadIcon exists because of GNOME and COSMIC: the manager installs one hidden desktop entry for each icon of each main when it compiles the project.
+
+# The design
+
+A 'slot' is a hidden desktop entry (NoDisplay=true) and the PNG file its Icon names, both in ~/.local/share/applications.
+The name of a slot is its WM_CLASS: fearless_gui_<host name in hex>_<boot id>_<pid>_<start ticks>_<n>, with <start ticks> the start time of the process in /proc/<pid>/stat.
+The PNG file of a slot is written when a window takes the slot.
+A 'spare' is a slot no window holds.
+The process keeps two spares for each window it shows, plus one.
+Gui.icon(image) deletes the slot of the window, takes the oldest spare, writes the image as its PNG file, sets the WM_CLASS of the window to the spare, sets the window icon, and registers new spares.
+Gui.icon may be called from any thread: the event thread applies the last image given.
+A new frame (Stage.realize from decorated to undecorated and back) gets the WM_CLASS of the slot of the Gui before the frame is shown.
+Ten seconds and thirty seconds after its slot was registered, a window sets the same WM_CLASS again: on GNOME a window that took a spare younger than 5 s then shows its own icon.
+Launch registers one slot when it starts and gives it to the GUI with -DfearlessGui.slot: the first window of the GUI uses it.
+
+On GNOME a change of icon is instant when the spare taken is older than about 5 s.
+Each window can change its icon at once, and one more window can open at once; a window that takes a younger spare shows the icon of another window of its process until the re-assert.
+The first window of a GUI is instant on GNOME when it opens more than 5 s after Launch starts; otherwise it shows the generic icon until GNOME reads its slot.
+
+# Cleanup
+
+A shutdown hook deletes every file of the process.
+The start of a process deletes every file of its machine whose name names another boot, or a pid that is not alive with the same start ticks.
+Launch runs the GUI in a child JVM, as the manager and the portable Fearless run a main, and deletes the files of dead processes when the child ends, kill -9 included.
+A file of another machine sharing the home folder is never deleted by this machine.
+A process in another pid namespace sharing the home folder looks dead: its files get deleted.
+
+# The options compared
+
+A. Preloaded slots: the manager installs a desktop entry for each icon of a main when it compiles (PreLoadIcon).
+   GNOME, COSMIC: instant from the first window, for the icons the main names only.
+   Without the manager there is no desktop entry: a generic icon on GNOME and COSMIC.
+B. A desktop entry written at each change, with the WM_CLASS set at once.
+   COSMIC: instant.
+   GNOME: a generic icon for 5 to 10 s; a window that joined another window of its process keeps the icon of that window until its next change.
+C. Spare slots (this folder).
+   GNOME, COSMIC: instant, as described in The design.
+   Each change makes a new application for the desk: the dock moves the entry of the window to its end.
+   GNOME keeps the image of each slot path, at each size it showed it, until the icon theme changes.
+   At most three desktop entries for each window, plus one, exist at a time.
+D. One desktop entry for each window, rewritten with a new PNG path at each change; the WM_CLASS set away and back, or the window closed and opened again, once the desk has read the rewritten entry.
+   COSMIC: instant.
+   GNOME: 5 to 10 s late, and no event tells the program when GNOME has read the entry, so the program waits a fixed time.
+   Opening the window again instead of setting the WM_CLASS away and back changes nothing on any desk: every desk above follows a change of the WM_CLASS of a shown window.
+E. One desktop entry and one PNG path for each window; at each change, the PNG rewritten and the modification time of ~/.local/share/icons changed.
+   GNOME: 2 to 7 s late; the dock keeps the entry in place; GNOME drops every cached icon image at each change.
+   COSMIC: the desk icon never changes, also after the WM_CLASS is set away and back: COSMIC keeps the image of a path.
+F. The window icon only.
+   KDE Plasma, Cinnamon, MATE, XFCE, LXQt: instant.
+   GNOME, COSMIC: a generic icon.
+G. Per window icons of Wayland (xdg-toplevel-icon-v1).
+   mutter 50 and cosmic-comp do not implement it, and Java windows are X11 windows of XWayland.
+
+C with the window icon is instant on every desk.
+E is the only option that bounds the memory GNOME uses, and E fails on COSMIC.
+Changing the modification time of ~/.local/share/icons once every some tens of changes would bound that memory in C as well; the code of this folder does not do it.
+
+# Measured
+
+ubuntu_gnome (GNOME 50, Wayland), fedora_gnome, debian_gnome_x11: dock or overview and Alt+Tab as in The design.
+fedora_cosmic: dock instant at every step, the first window included; Alt+Tab generic.
+kubuntu_plasma, opensuse_plasma: taskbar and title bar instant.
+debian_cinnamon, debian_mate, xubuntu_xfce, lubuntu_lxqt: taskbar or window list instant; the title bar of XFCE instant.
+arch_sway, void_i3, omarchy_hyprland: no desk icon; full screen works.
+No run left a file in ~/.local/share/applications.
+Windows and macOS are not tested.
