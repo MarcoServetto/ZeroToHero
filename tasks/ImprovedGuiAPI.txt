@@ -79,10 +79,6 @@ Fixed on Gui, each with a default:
 
     name            the identity shown by the task switcher, the taskbar and the title bar.
                     Default "Fearless App". A blank name is a deterministic error.
-    icon            the image shown by the task switcher, the taskbar and the title bar.
-                    Default: the icon of the Shortcut of the running main,
-                    or the Fearless icon when the main has no Shortcut.
-                    Only an icon the running main preloads.
     start           the state the window opens in (below), set by one of four methods;
                     the last one called counts.
                     startAsWindow(initialArea)     state 4, a window with the desk border;
@@ -100,7 +96,7 @@ Fixed on Gui, each with a default:
     fullScreenKey   the key chord that toggles full screen.
                     Default ctrl+shift+f.
 
-Dynamic on Frame: the subtitle, the virtual pixel space, the bands color, the opacity above the floor, the handlers, fps and modelFps, the content.
+Dynamic on Frame: the subtitle, the icon, the virtual pixel space, the bands color, the opacity above the floor, the handlers, fps and modelFps, the content.
 Every getter of the Frame and of its widgets is mut: what the user and time change is observed only through a mut reference.
 
 Not offered at all: the position of the window, a window always on top, raising the window or stealing the focus, a non rectangular window, the theme of the desk border, the choice of the screen (always the default screen).
@@ -113,7 +109,6 @@ API
       mut .screenHeight: HeightNat;
       mut .name(s: Str): mut Gui -> this.uName(s.u);
       mut .uName(UStr): mut Gui;
-      mut .icon(ImageFile): mut Gui;
       mut .startAsWindow(initialArea: Float): mut Gui;
       mut .startMaximised: mut Gui;
       mut .startUndecorated(initialArea: Float): mut Gui;
@@ -133,6 +128,7 @@ API
       mut .virtualHeight: HeightNat;
       mut .bands(Color): mut Frame;
       mut .opacity(Alpha): mut Frame;
+      mut .icon(Image): mut Frame;
       mut .onResize(mut Consumer[ResizeRequest]): mut Frame;
       mut .onClose(mut MF[Void]): mut Frame;
       mut .close: Void;
@@ -155,16 +151,14 @@ A setter that contradicts an earlier setting of the same Gui is a deterministic 
 Gui.name, Frame.title:
 The title bar shows the name, then four spaces, then the subtitle set with Frame.title; with no subtitle it shows the name alone.
 
-Gui.icon(ImageFile):
-The argument is an autoloaded image, the same value a main names in Shortcut[I] and OpenWith[I]: s.gui.icon(IconsFoo) for _pkg/icons/foo.png.
-The icon is one of the icons the running main preloads; any other image is a deterministic error of Gui.icon.
-A main preloads the icon I of each Shortcut[I], OpenWith[I] and PreLoadIcon[I] it implements, and base.IconsFearless.
-PreLoadIcon[I] is a claim like Shortcut[I] and OpenWith[I]: only a main can implement it, and the manager accepts only a square PNG image with a side from 64 to 1024 pixels.
-The compiler gives each generated main the list of its preloaded icons, so the check is the same with and without the manager.
-A main implementing Shortcut[I] gives the icon I to every Gui it runs; with more than one Shortcut, the first one declared.
-The title bar and the task switcher show the icon on every desk; on macOS a title bar shows no icon, and the Dock and the task switcher show the icon.
-The desks that show the icon of an installed program instead of the icon of the window (GNOME, COSMIC, the Windows taskbar) show it for a main the manager runs: the manager installs the preloaded icons of every main (below).
-A program the manager does not run shows its icon only where the desk shows the icon of the window.
+Frame.icon(Image):
+The icon is the image the task switcher, the taskbar and the title bar show for the window.
+A window opens with the 'default icon' of the running main: the icon I of the Shortcut[I] the main implements, or base.IconsFearless when the main implements no Shortcut; with more than one Shortcut, the first one declared.
+The compiler gives each generated main its default icon, so the default icon is the same with and without the manager.
+Frame.icon changes the icon, before the window opens and at any time after.
+The image is square, with a side from 64 to 1024 pixels; any other image is a deterministic error of Frame.icon.
+The title bar and the task switcher show the icon on every desk that shows icons of windows; on macOS a title bar shows no icon, and the Dock and the task switcher show the icon.
+sway, i3 and Hyprland show no icon of a window.
 
 Gui.startAsWindow(initialArea), Gui.startMaximised, Gui.startUndecorated(initialArea), Gui.startFullScreen:
 A deterministic error is thrown unless 0 < initialArea <= 1, and when initialArea < minArea.
@@ -1317,18 +1311,26 @@ Leaving full screen, Cinnamon can give the window its size from before full scre
 KDE Plasma marks a window without the desk border that covers the height of the work area as maximized (_NET_WM_STATE_MAXIMIZED_VERT and _HORZ), and keeps the mark after the window shrinks: the maximized state of the toolkit means state 3 only for a window with the desk border.
 KDE Plasma on Wayland honours the position the library sets, publishes _NET_WORKAREA and _NET_FRAME_EXTENTS, and shows the icon of the window in its taskbar.
 GNOME and COSMIC show in the dock and in the window picker the name and the icon of the .desktop file whose StartupWMClass is the WM_CLASS of the window, and the WM_CLASS with a generic icon when there is none; they do not show the icon of the window.
-The window class of a main and an icon is <identity>-<hash of the project folder and the main>-<icon>, with <identity> the identity of the manager in its file associations.
-The manager installs, as part of its file associations, one hidden .desktop file (NoDisplay=true) for each icon each main preloads, with that icon and that window class as StartupWMClass: the reconcile that writes, replaces and removes the file associations does the same with these files.
-The manager passes the child JVM of a main the window class without the icon (-DfearlessDesk.id), the folder of the installed icons (-DfearlessDesk.icons) and the command that opens the project in the manager (-DfearlessDesk.relaunch).
-The toolkit sets WM_CLASS from the class of the bottom frame of the thread that starts it, the main class, when it creates each window: the library sets XToolkit.awtAppClassName to the window class of the icon before each window is created; the runtime opens java.desktop/sun.awt.X11 to the library.
+On GNOME and COSMIC the library gives each window an 'icon slot': a hidden .desktop file (NoDisplay=true) and the PNG file that the .desktop file names as its icon, both in $XDG_DATA_HOME/applications, with the name of the icon slot as StartupWMClass and as the WM_CLASS of the window, and the simple name of the main as Name.
+The name of an icon slot is fearless_gui_<host name in hex>_<boot id>_<pid>_<start ticks of the process>_<n>.
+GNOME and COSMIC keep the image of a PNG path: Frame.icon deletes the icon slot of the window, and gives the window a new icon slot holding the new image.
+COSMIC reads a .desktop file when a window with a new WM_CLASS appears: on COSMIC the library writes an icon slot when a window takes it.
+GNOME reads a new .desktop file about 5 seconds after the file is written, and gives a window whose WM_CLASS it does not know the icon of another window of the same process until that WM_CLASS is set again.
+On GNOME a main writes its first .desktop file when the main starts, and a process keeps two icon slots that no window holds for each open window, plus one; a window takes the oldest of them, and the PNG file of an icon slot is written when a window takes it.
+On GNOME, ten seconds and thirty seconds after its icon slot was written, a window sets the same WM_CLASS again.
+A process deletes its icon slots when it ends; when its first icon slot is written, a process deletes the icon slots of its machine whose process no longer runs.
+The other X11 desks get no WM_CLASS from the library.
+The library sets the WM_CLASS of a window with XBaseWindow.setWMClass of the toolkit, after the toolkit creates the native window and before the window is shown; the runtime opens java.desktop/sun.awt.X11 to the library.
+The manager passes the child JVM of a main the desk id of the main (-DfearlessDesk.id), <identity>-<hash of the project folder and the main>, with <identity> the identity of the manager in its file associations, the folder of the installed icons (-DfearlessDesk.icons) and the command that opens the project in the manager (-DfearlessDesk.relaunch).
 The Windows taskbar groups windows by their AppUserModelID, and without one by their program file: every Fearless program runs on the same java.exe.
-On Windows the library gives each window the window class as its AppUserModelID, with the .ico file of the icon as RelaunchIconResource, and the name of the Gui and the relaunch command as RelaunchDisplayNameResource and RelaunchCommand: the taskbar ignores RelaunchIconResource without the other two.
+On Windows the library gives each window the desk id as its AppUserModelID, with the .ico file of the default icon as RelaunchIconResource, and the name of the Gui and the relaunch command as RelaunchDisplayNameResource and RelaunchCommand: the taskbar ignores RelaunchIconResource without the other two.
 These are properties of the property store of the window (SHGetPropertyStoreForWindow), set after the toolkit creates the native window and before it is shown.
+The Windows taskbar shows the icon of the window, also after Frame.icon changes it.
 Without the manager the library leaves WM_CLASS and the AppUserModelID as the toolkit sets them.
 On macOS the menu bar and the Dock show one name and one icon for each process.
 The runtime starts the JVM of a main the manager runs with the simple name of the main as apple.awt.application.name: the menu bar and the Dock show the simple name of the main.
 The portable Fearless starts the JVM of a main with the name of the project folder as apple.awt.application.name: the menu bar and the Dock show the name of the project folder.
-The library gives the Dock the icon of the Gui when each window is created (Taskbar.setIconImage), with and without the manager: the Dock and the task switcher show the icon of the Gui of the window created last.
+The library gives the Dock the icon of the window when each window is created and at each Frame.icon (Taskbar.setIconImage), with and without the manager: the Dock and the task switcher show the icon given last.
 
 A size the library sets comes back from the toolkit up to one pixel different on a desk scaled above 100%: a content area within one pixel of the size the library chose is the library's, and sends no ResizeRequest.
 The pointer buttons are read from the platform on each repaint tick, through the Java foreign function API (the runtime enables native access for the library module): GetAsyncKeyState of the left, right and middle buttons on Windows, the button mask of XQueryPointer on the root window on X11, CGEventSourceButtonState on macOS.
