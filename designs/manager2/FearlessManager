@@ -295,6 +295,11 @@ Notation: ProjectName in LongLivedMap.mountedNames(ProjectsInfo) where:
 - (Base16->"Run Full(" _ " " Base16 ") " _ " " _) in LongLivedMap
 - (_->Infos.msg(ProjectName)) in ProjectsInfo.get(Base16).#mounts
 
+Notation: (Base16->LongLivedMessage) in LongLivedMap.runsMounting(ProjectsInfo,ProjectName) where:
+- (Base16->LongLivedMessage) in LongLivedMap
+- LongLivedMessage = "Run Full(" _ " " Base16 ") " _ " " _
+- (_->Infos.msg(ProjectName)) in ProjectsInfo.get(Base16).#mounts
+
 Define fearlessManager$deleteCache(ProjectName,Base16):
 A action fearlessManager$checkProjectIsNotBusy(ProjectName,Base16)
 B fact fearlessManager.longLivedMessages.mountedNames(fearlessManager.projectsInfo) = ProjectNames
@@ -318,7 +323,18 @@ G fact Base16 not in dom(fearlessManager.longLivedMessages)
 
 Define fearlessManager$compileMountedProject(ProjectName):
 A fact fearlessManager.names.projectNameToBase16(ProjectName) = Base16
-B action fearlessManager.projectsInfo.get(Base16)$compile
+B try fearlessManager.projectsInfo.get(Base16)$compile ends with done
+
+Define fearlessManager$compileMountedProject(ProjectName):
+A fact fearlessManager.names.projectNameToBase16(ProjectName) = Base16
+B try fearlessManager.projectsInfo.get(Base16)$compile ends with error Error
+C action fearlessManager$endMainsMounting(ProjectName)
+D action error Error
+
+Define fearlessManager$endMainsMounting(ProjectName):
+A fact fearlessManager.longLivedMessages.runsMounting(fearlessManager.projectsInfo,ProjectName) = (Base161->_) .. (Base16n->_)
+B action fearlessManager.queue= "\t" "Terminate " Base161 "\n" .. "\t" "Terminate " Base16n "\n" fearlessManager.queue
+//later: the sender of a Run that ends this way is told why
 
 Signature: fearlessManager$dispatch(LongLivedMessage)
 
@@ -570,7 +586,8 @@ B fact the 'child process' of that compile, fearlessManager.projectsInfo.get(Bas
 C action fearlessManager answers "Refused\n" followed by that output to "Compile Full(" ProjectName " " Base16 ")", as that output is produced
 D fact Base16 not in dom(fearlessManager.longLivedMessages).
 E action fearlessManager.projectsInfo.get(Base16)$fearless_out+= ("last_compile_result.txt"->"Refused\n" followed by that output)
-F action fearlessManager answers "Terminated\n" to "Compile Full(" ProjectName " " Base16 ")"
+F action fearlessManager$endMainsMounting(ProjectName)
+G action fearlessManager answers "Terminated\n" to "Compile Full(" ProjectName " " Base16 ")"
 
 Story:
 A fact (Base16->"Compile Full(" ProjectName " " Base16 ")") is added to fearlessManager.longLivedMessages.
@@ -591,7 +608,7 @@ F action fearlessManager answers "Terminated\n" to "Run Full(" ProjectName " " B
 
 Implementation notes:
 A Str is a Fearless string literal: #empty is "", #path is "path", #kind is "kind", #mounts is "mounts" and #attenuators is "attenuators".
-Each Message of fearlessManager.queue and of fearlessManager.longLivedMessages keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns keeps the connection of the Message it comes from; a Terminate Message that a Quit adds to fearlessManager.queue keeps the connection of that Quit; a Terminate Message that a "RefreshCache" adds to fearlessManager.queue keeps the connection of that "RefreshCache"; a "RefreshCache" that fearlessManager adds to fearlessManager.queue keeps the connection of the Message that fearlessManager refuses; fearlessManager answers a Message on that connection.
+Each Message of fearlessManager.queue and of fearlessManager.longLivedMessages keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns keeps the connection of the Message it comes from; a Terminate Message that fearlessManager adds to fearlessManager.queue keeps the connection of the LongLivedMessage that the Terminate Message ends; a "RefreshCache" that fearlessManager adds to fearlessManager.queue keeps the connection of the Message that fearlessManager refuses; fearlessManager answers a Message on that connection.
 An implementation can find os$folderTimeChangesAt(TaggedText) in any way that gives the right answer for the file system of TaggedText. An implementation could find it by doing it: note the modification time of a folder, wait until the clock of that file system is after that time, add a file to that folder, and read the modification time again.
 The 'manager path' is chosen by the implementation, and can differ between operating systems: each version of fearlessManager has its own managerFolder, and a copy of fearlessManager at another path has its own managerFolder.
 The lock of a LockFile can be any lock of the desk with two properties: the OS releases the lock when the process ends, however the process ends, and the lock follows the file when the file is renamed.
