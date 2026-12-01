@@ -3,7 +3,7 @@ This design assumes that the modification time of a folder changes when a file o
 //later: a Fearless project at a path where that assumption does not hold is refused when it is registered: on Windows, FAT32 and exFAT. A later version can accept such a Fearless project by recording a hash of every input, or when the Fearless project holds only zip files at its top level.
 In a json file, each "Shortcut" claim and each "OpenWith" claim of a main has an extension.
 A claim whose extension is "" is 'unchosen'.
-A call of a method frontend$.. ends with error frontendErrorJsonFileIsNotValid(Str) when one of the json files that the call takes is not the json file of a package; Str is the text that says what is wrong.
+A call of a method frontend$.. ends with error frontendErrorJsonFileIsNotValid when one of the json files that the call takes is not the json file of a package.
 
 Grammar:
 FearlessPath ::= ("/" ValidSegment)*
@@ -14,8 +14,6 @@ InvalidRankFileName ::= "_rank_" [a-z0-9_.]*
 RankLevel ::= "base" | "core" | "driver" | "worker" | "framework" | "accumulator" | "tool" | "app"
 Out ::= ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
 LowerJson ::= (PackageName->Content)
-CompileResult ::= Out | "error(" Str ")"
-RankFilesResult ::= "ok" | "error(" Str ")"
 OutExtension ::= ".json" | ".jar" | ".html" | ".txt" | ".unfinished"
 MountedPaths ::= MountedPath1 .. MountedPathn
 MountedPath ::= (TypeName->Base16)
@@ -33,13 +31,13 @@ Notation: Desk.projectName(TaggedText) = ProjectName where:
 
 Notation: (FearlessPath->Content).fearlessPath = FearlessPath
 
-Signature: frontend.checkRankFiles(FearlessFiles) = RankFilesResult//"ok" when nothing is wrong in the rank files FearlessFiles; otherwise "error(" Str ")", where Str is the text that says what is wrong
+Signature: frontend.checkRankFiles(FearlessFiles)//holds when nothing is wrong in the rank files FearlessFiles
 
 Signature: frontend.rank(FearlessPath) = Nat//the rank that the name of the rank file at FearlessPath gives; a smaller Nat is a lower rank
 
-Signature: frontend.mapsChanged(PackageName,FearlessFiles,Content)//holds when the maps that the rank files FearlessFiles give to PackageName are not the maps that Content, the json file of PackageName, records
+Signature: frontend$checkMapsUnchanged(PackageName,FearlessFiles,Content)//holds when the maps that the rank files FearlessFiles give to PackageName are the maps that Content, the json file of PackageName, records
 
-Signature: frontend.compile(PackageName,FearlessFiles,FearlessFiles',LowerJsons) = CompileResult//compiles the files FearlessFiles of PackageName, with the rank files FearlessFiles' and the json files of the packages of lower rank
+Signature: frontend$compile(PackageName,FearlessFiles,FearlessFiles',LowerJsons) ends with value Out//compiles the files FearlessFiles of PackageName, with the rank files FearlessFiles' and the json files of the packages of lower rank; undefined when those files do not compile
 
 Signature: frontend$mains(Content1 .. Contentn) ends with value TypeName1 .. TypeNamem//the types that the json files Content1 .. Contentn declare as mains
 
@@ -82,9 +80,8 @@ Signature: Project$runMain(TypeName,MountedPaths,InputFile)
 Define Project$checkShapeRules:
 A action os$currentDesk() ends with value Desk
 B fact Desk.deskPath(Project.base16.taggedText) = DeskPath
-C if not(Desk.wellShaped(DeskPath)), error fearlessProjectErrorIsNotWellShaped(Project.base16)
-D fact Desk.wellShaped(DeskPath)
-//later: the Error says one broken shape rule and the paths that break that shape rule
+C action (Desk.wellShaped(DeskPath))$[fearlessProjectErrorIsNotWellShaped]
+//later: the error says one broken shape rule and the paths that break that shape rule
 
 Define Project$checkPackages:
 A action Project$fearlessFiles ends with value FearlessFile1 .. FearlessFilen
@@ -93,26 +90,19 @@ B action Project$checkPackageOf(FearlessFile1.fearlessPath) .. Project$checkPack
 Define Project$checkPackageOf(FearlessPath):
 A fact FearlessPath = "/" ValidSegment1 .. "/" ValidSegmentm
 B fact (ValidSegment1 .. ValidSegmentm).filter(ValidSegment->ValidSegment = _PackageFolder) = PackageFolder1 .. PackageFoldern
-C if n > 1, error fearlessProjectErrorPathIsInTwoPackages(FearlessPath)
-D fact n <= 1
-E if n = 1, return Project$checkPackageFolder(PackageFolder1,FearlessPath)
-F fact n = 0
-G if FearlessPath = _ ".fear", error fearlessProjectErrorFearFileIsInNoPackage(FearlessPath)
-H fact not(FearlessPath = _ ".fear")
+C action (n <= 1)$[fearlessProjectErrorPathIsInTwoPackages]
+D if n = 1, return Project$checkPackageFolder(PackageFolder1,FearlessPath)
+E fact n = 0
+F action (not(FearlessPath = _ ".fear"))$[fearlessProjectErrorFearFileIsInNoPackage]
 
 Define Project$checkPackageFolder(PackageFolder,FearlessPath):
-A if not(PackageFolder = "_" _PackageName), error fearlessProjectErrorPackageNameIsNotValid(FearlessPath)
-B fact PackageFolder = "_" PackageName
-C if PackageName in {"base", "rank"}, error fearlessProjectErrorPackageNameIsReserved(FearlessPath)
-D fact PackageName not in {"base", "rank"}
-E fact FearlessPath = _FearlessPath "/" ValidSegment
-F if ValidSegment = _InvalidRankFileName, error fearlessProjectErrorRankFileNameIsNotValid(FearlessPath)
-G fact not(ValidSegment = _InvalidRankFileName)
-H action Project$rankFiles.filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/")) = FearlessFile1 .. FearlessFilen
-I if n = 0, error fearlessProjectErrorPackageHasNoRankFile(PackageName)
-J fact n > 0
-K if n > 1, error fearlessProjectErrorPackageHasManyRankFiles(PackageName)
-L fact n = 1
+A action (PackageFolder = "_" PackageName)$[fearlessProjectErrorPackageNameIsNotValid]
+B action (PackageName not in {"base", "rank"})$[fearlessProjectErrorPackageNameIsReserved]
+C fact FearlessPath = _FearlessPath "/" ValidSegment
+D action (not(ValidSegment = _InvalidRankFileName))$[fearlessProjectErrorRankFileNameIsNotValid]
+E action Project$rankFiles.filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/")) = FearlessFile1 .. FearlessFilen
+F action (n > 0)$[fearlessProjectErrorPackageHasNoRankFile]
+G action (n = 1)$[fearlessProjectErrorPackageHasManyRankFiles]
 
 Define Project$allPaths:
 A action return the set of the DeskPaths at Project.base16 or inside Project.base16
@@ -161,20 +151,13 @@ D fact Project$outTime("last_compile_result.txt") > Project$outTime("compile_sta
 E fact Project.#kind = Infos.msg(Kind)
 F fact Project$outContent("last_compile_result.txt") ends with value "Accepted " Kind
 
-Define Project$checkIsUpToDate:
-A fact no other define of Project$checkIsUpToDate holds.
-B action error fearlessProjectErrorIsOutOfDate(Project.base16)
-
 Define Project$checkCanRun(TypeName):
-A fact Project.#kind = Infos.msg(Kind)
-B if Kind != "code", error fearlessProjectErrorIsNotOfKindCode(Project.base16)
-C fact Kind = "code"
-D action Project$checkIsUpToDate
-E action frontend$mains(Project$jsons) ends with value TypeNames
-F if TypeName not in TypeNames, error fearlessProjectErrorTypeIsNotAMain(TypeName)
-G fact TypeName in TypeNames
-H action Project$checkAttenuators(Project.#attenuators)
-I action Project$checkMountedTypes(Project.#mounts)
+A action (Project.#kind = Infos.msg("code"))$[fearlessProjectErrorIsNotOfKindCode]
+B action (Project$checkIsUpToDate)$[fearlessProjectErrorIsOutOfDate]
+C action frontend$mains(Project$jsons) ends with value TypeNames
+D action (TypeName in TypeNames)$[fearlessProjectErrorTypeIsNotAMain]
+E action Project$checkAttenuators(Project.#attenuators)
+F action Project$checkMountedTypes(Project.#mounts)
 
 Signature: Project$checkAttenuators(Attenuator)
 
@@ -182,20 +165,16 @@ Notation: Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen)).typeNames = T
 
 Define Project$checkAttenuators(Infos.map(TypeName1, TypeNameInfo1 .. TypeNamen, TypeNameInfon)):
 A action frontend$mains(Project$jsons) ends with value TypeNames
-B if TypeName in {TypeName1 .. TypeNamen} - {TypeNames}, error fearlessProjectErrorAttenuatedMainIsNotAMain(TypeName)
-C fact {TypeName1 .. TypeNamen} - {TypeNames} = {}
-D action frontend$attenuators(Project$jsons) ends with value TypeNames'
-E if TypeName in {TypeNameInfoi.typeNames} - {TypeNames'}, error fearlessProjectErrorAttenuatorIsNotAnAttenuator(TypeNamei,TypeName)
-F fact {TypeNameInfo1.typeNames .. TypeNameInfon.typeNames} - {TypeNames'} = {}
+B action ({TypeName1 .. TypeNamen} - {TypeNames} = {})$[fearlessProjectErrorAttenuatedMainIsNotAMain]
+C action frontend$attenuators(Project$jsons) ends with value TypeNames'
+D action ({TypeNameInfo1.typeNames .. TypeNameInfon.typeNames} - {TypeNames'} = {})$[fearlessProjectErrorAttenuatorIsNotAnAttenuator]
 
 Signature: Project$checkMountedTypes(Mount)
 
 Define Project$checkMountedTypes(Mount):
 A action frontend$dataTypes(Project$jsons) ends with value TypeNames
-B if TypeName in dom(Mount) - {TypeNames}, error fearlessProjectErrorMountedTypeIsNotADataType(TypeName)
-C fact dom(Mount) - {TypeNames} = {}
-D if TypeName in {TypeNames} - dom(Mount), error fearlessProjectErrorDataTypeIsNotMounted(TypeName)
-E fact dom(Mount) = {TypeNames}
+B action (dom(Mount) - {TypeNames} = {})$[fearlessProjectErrorMountedTypeIsNotADataType]
+C action (dom(Mount) = {TypeNames})$[fearlessProjectErrorDataTypeIsNotMounted]
 
 Define Project$jsons:
 A action Project$packages ends with value PackageName1 .. PackageNamen
@@ -207,7 +186,7 @@ B fact Project.#kind = Infos.msg(Kind)
 C action Project$fearless_out+= ("last_compile_result.txt"->"Accepted " Kind)
 
 Define Project$compile:
-A fact Project$checkIsUpToDate ends with error Error
+A fact not(Project$checkIsUpToDate ends with done)
 B action Project$fearless_out+= ("compile_start.txt"->"\n")
 C action wait until the clock of the file system of Project.base16 is after the modification time of "compile_start.txt"
 D action Project$checkShapeRules
@@ -221,12 +200,10 @@ A fact Project.#kind != Infos.msg("code")
 Define Project$compileCode:
 A fact Project.#kind = Infos.msg("code")
 B action Project$checkPackages
-C fact frontend.checkRankFiles(Project$rankFiles) = RankFilesResult
-D if RankFilesResult = "error(" Str ")", error fearlessProjectErrorRankFilesAreNotValid(Str)
-E fact RankFilesResult = "ok"
-F action Project$cleanup
-G action Project$packages ends with value PackageName1 .. PackageNamen
-H action Project$compilePackage(PackageName1) .. Project$compilePackage(PackageNamen)
+C action (frontend.checkRankFiles(Project$rankFiles))$[fearlessProjectErrorRankFilesAreNotValid]
+D action Project$cleanup
+E action Project$packages ends with value PackageName1 .. PackageNamen
+F action Project$compilePackage(PackageName1) .. Project$compilePackage(PackageNamen)
 
 Define Project$cleanup:
 A action Project$packages ends with value PackageName1 .. PackageNamen
@@ -288,7 +265,7 @@ C fact "_" PackageName ".json" in Project$fearless_out
 D fact Project$outTime("_" PackageName ".jar") ends with value Time
 E fact Project$visiblePaths.filter(DeskPath->DeskPath = _DeskPath "_" PackageName _ and os$time(DeskPath) > Time) = {}
 F fact Project$sharedPaths.filter(DeskPath->os$time(DeskPath) > Time) = {}
-G fact not(frontend.mapsChanged(PackageName,Project$rankFiles,Project$json(PackageName)))
+G action frontend$checkMapsUnchanged(PackageName,Project$rankFiles,Project$json(PackageName))
 
 Define Project$compilePackage(PackageName):
 A fact no other define of Project$compilePackage(PackageName) holds.
@@ -307,21 +284,17 @@ A action Project$higher(PackageName) ends with value PackageName1 .. PackageName
 B action Project$fearless_out+= ("_" PackageName ".unfinished"->"\n")
 C action Project$fearless_out-= "_" PackageName ".jar"
 D action Project$fearless_out-= "_" PackageName1 ".jar" .. Project$fearless_out-= "_" PackageNamen ".jar"
-E fact frontend.compile(PackageName,Project$files(PackageName),Project$rankFiles,Project$lowerJsons(PackageName)) = CompileResult
-F if CompileResult = "error(" Str ")", error fearlessProjectErrorPackageDoesNotCompile(PackageName,Str)
-G fact CompileResult = ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
-H action Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
-I action Project$fearless_out+= ("_" PackageName ".html"->Content3)
-J action Project$fearless_out+= ("_" PackageName ".txt"->Content4)
-K action Project$fearless_out+= ("_" PackageName ".jar"->Content2)
-L action wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
-M fact Project$visiblePaths.filter(DeskPath->os$time(DeskPath) > Project$outTime("compile_start.txt")) = {DeskPath1 .. DeskPathn}
-N if n > 0, error fearlessProjectErrorFilesChangedDuringCompile(Project.base16)
-O fact n = 0
-P action Project$fearless_out-= "_" PackageName ".unfinished"
+E action (frontend$compile(PackageName,Project$files(PackageName),Project$rankFiles,Project$lowerJsons(PackageName)) ends with value ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4))$[fearlessProjectErrorPackageDoesNotCompile]
+F action Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
+G action Project$fearless_out+= ("_" PackageName ".html"->Content3)
+H action Project$fearless_out+= ("_" PackageName ".txt"->Content4)
+I action Project$fearless_out+= ("_" PackageName ".jar"->Content2)
+J action wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
+K action (Project$visiblePaths.filter(DeskPath->os$time(DeskPath) > Project$outTime("compile_start.txt")) = {})$[fearlessProjectErrorFilesChangedDuringCompile]
+L action Project$fearless_out-= "_" PackageName ".unfinished"
 
 Implementation notes:
-frontend.mapsChanged(PackageName,Project$rankFiles,Project$json(PackageName)) holds also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
+frontend$checkMapsUnchanged(PackageName,Project$rankFiles,Project$json(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
 The path of a file inside a zip file, as fearless code sees that file, is the path that the method fearPath() of Coordinator/src/realSourceOracle/ZipEntry.java gives. The comment at the top of ZipEntry.java gives the encoding by example.
 A json file can map each main to two lists: the "Shortcut" claims of that main and the "OpenWith" claims of that main.
 A claim can be six strings: the type of the icon, the path of the image file, the zip files on the way to that image, the path of that image inside the innermost zip file, the extension that the source names, and the extension of the claim.

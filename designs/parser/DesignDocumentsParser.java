@@ -7,7 +7,8 @@ final Pattern atomRegex= Pattern.compile("#[A-Za-z][A-Za-z0-9]*");
 final Pattern atomsLineRegex= Pattern.compile(atomRegex + "(?:, " + atomRegex + ")* in ([A-Z][A-Za-z0-9]*)");
 final Pattern wellFormednessLineRegex= Pattern.compile("in +([A-Z][A-Za-z0-9]*):.*");
 final Pattern keywordRegex= Pattern.compile(". (event|action|after|fact|if|try) .*");
-final Pattern ifRegex= Pattern.compile(". if .+ (return|error) .+");
+final Pattern ifRegex= Pattern.compile(". if .+ return .+");
+final Pattern flagRegex= Pattern.compile(". action \\(.+\\)\\$\\[[a-z][A-Za-z0-9]*\\] *");
 final Map<String, String> defined= new HashMap<>();
 final Map<String, String> withAtoms= new HashMap<>();
 final Map<String, String> atoms= new HashMap<>();
@@ -129,6 +130,8 @@ void storyLines(Path p, List<Line> lines){
     var label= (char)('A' + i) + " ";
     if (!l.text().startsWith(label)){ error(p, l.number(), "\"%s\" is story line %d of its section, so it starts with \"%s\": the labels of a section are A, B, C, ... in order, each followed by a space.".formatted(l.text(), i + 1, label)); return; }
     if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"fact\", \"if\" or \"try\", then a space and any text.".formatted(l.text())); continue; }
-    if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \" or \" error \", then any text.".formatted(l.text())); }
+    if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \", then any text; a line that ends with an error when a condition does not hold is \"action (\", the condition, \")$[\", a flag and \"]\".".formatted(l.text())); }
+    boolean flagged= stringOrCommentRegex.matcher(l.text()).replaceAll(" ").contains("$[");
+    if (flagged && !flagRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has \"$[\" outside every string literal, so after its label it is \"action (\", a condition, \")$[\", a flag (a lowercase letter, then letters and digits) and \"]\".".formatted(l.text())); }
   }
 }
