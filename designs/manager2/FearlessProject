@@ -14,6 +14,7 @@ InvalidRankFileName ::= "_rank_" [a-z0-9_.]*
 RankLevel ::= "base" | "core" | "driver" | "worker" | "framework" | "accumulator" | "tool" | "app"
 Out ::= ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
 LowerJson ::= (PackageName->Content)
+CompileResult ::= Out | "error(" Str ")"
 OutExtension ::= ".json" | ".jar" | ".html" | ".txt" | ".unfinished"
 MountedPaths ::= MountedPath1 .. MountedPathn
 MountedPath ::= (TypeName->Base16)
@@ -37,7 +38,7 @@ Signature: frontend.rank(FearlessPath) = Nat//the rank that the name of the rank
 
 Signature: frontend$checkMapsUnchanged(PackageName,FearlessFiles,Content)//holds when the maps that the rank files FearlessFiles give to PackageName are the maps that Content, the json file of PackageName, records
 
-Signature: frontend$compile(PackageName,FearlessFiles,FearlessFiles',LowerJsons) ends with value Out//compiles the files FearlessFiles of PackageName, with the rank files FearlessFiles' and the json files of the packages of lower rank; undefined when those files do not compile
+Signature: frontend.compile(PackageName,FearlessFiles,FearlessFiles',LowerJsons) = CompileResult//compiles the files FearlessFiles of PackageName, with the rank files FearlessFiles' and the json files of the packages of lower rank
 
 Signature: frontend$mains(Content1 .. Contentn) ends with value TypeName1 .. TypeNamem//the types that the json files Content1 .. Contentn declare as mains
 
@@ -93,13 +94,13 @@ B fact (ValidSegment1 .. ValidSegmentm).filter(ValidSegment->ValidSegment = _Pac
 C action (n <= 1)$[fearlessProjectErrorPathIsInTwoPackages]
 D if n = 1, return Project$checkPackageFolder(PackageFolder1,FearlessPath)
 E fact n = 0
-F action (not(FearlessPath = _ ".fear"))$[fearlessProjectErrorFearFileIsInNoPackage]
+F action not(FearlessPath = _ ".fear")$[fearlessProjectErrorFearFileIsInNoPackage]
 
 Define Project$checkPackageFolder(PackageFolder,FearlessPath):
 A action (PackageFolder = "_" PackageName)$[fearlessProjectErrorPackageNameIsNotValid]
 B action (PackageName not in {"base", "rank"})$[fearlessProjectErrorPackageNameIsReserved]
 C fact FearlessPath = _FearlessPath "/" ValidSegment
-D action (not(ValidSegment = _InvalidRankFileName))$[fearlessProjectErrorRankFileNameIsNotValid]
+D action not(ValidSegment = _InvalidRankFileName)$[fearlessProjectErrorRankFileNameIsNotValid]
 E action Project$rankFiles.filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/")) = FearlessFile1 .. FearlessFilen
 F action (n > 0)$[fearlessProjectErrorPackageHasNoRankFile]
 G action (n = 1)$[fearlessProjectErrorPackageHasManyRankFiles]
@@ -152,12 +153,13 @@ E fact Project.#kind = Infos.msg(Kind)
 F fact Project$outContent("last_compile_result.txt") ends with value "Accepted " Kind
 
 Define Project$checkCanRun(TypeName):
-A action (Project.#kind = Infos.msg("code"))$[fearlessProjectErrorIsNotOfKindCode]
-B action (Project$checkIsUpToDate)$[fearlessProjectErrorIsOutOfDate]
-C action frontend$mains(Project$jsons) ends with value TypeNames
-D action (TypeName in TypeNames)$[fearlessProjectErrorTypeIsNotAMain]
-E action Project$checkAttenuators(Project.#attenuators)
-F action Project$checkMountedTypes(Project.#mounts)
+A fact Project.#kind = Infos.msg(Kind)
+B action (Kind = "code")$[fearlessProjectErrorIsNotOfKindCode]
+C action (Project$checkIsUpToDate)$[fearlessProjectErrorIsOutOfDate]
+D action frontend$mains(Project$jsons) ends with value TypeNames
+E action (TypeName in TypeNames)$[fearlessProjectErrorTypeIsNotAMain]
+F action Project$checkAttenuators(Project.#attenuators)
+G action Project$checkMountedTypes(Project.#mounts)
 
 Signature: Project$checkAttenuators(Attenuator)
 
@@ -284,14 +286,15 @@ A action Project$higher(PackageName) ends with value PackageName1 .. PackageName
 B action Project$fearless_out+= ("_" PackageName ".unfinished"->"\n")
 C action Project$fearless_out-= "_" PackageName ".jar"
 D action Project$fearless_out-= "_" PackageName1 ".jar" .. Project$fearless_out-= "_" PackageNamen ".jar"
-E action (frontend$compile(PackageName,Project$files(PackageName),Project$rankFiles,Project$lowerJsons(PackageName)) ends with value ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4))$[fearlessProjectErrorPackageDoesNotCompile]
-F action Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
-G action Project$fearless_out+= ("_" PackageName ".html"->Content3)
-H action Project$fearless_out+= ("_" PackageName ".txt"->Content4)
-I action Project$fearless_out+= ("_" PackageName ".jar"->Content2)
-J action wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
-K action (Project$visiblePaths.filter(DeskPath->os$time(DeskPath) > Project$outTime("compile_start.txt")) = {})$[fearlessProjectErrorFilesChangedDuringCompile]
-L action Project$fearless_out-= "_" PackageName ".unfinished"
+E fact frontend.compile(PackageName,Project$files(PackageName),Project$rankFiles,Project$lowerJsons(PackageName)) = CompileResult
+F action (CompileResult = ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4))$[fearlessProjectErrorPackageDoesNotCompile]
+G action Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
+H action Project$fearless_out+= ("_" PackageName ".html"->Content3)
+I action Project$fearless_out+= ("_" PackageName ".txt"->Content4)
+J action Project$fearless_out+= ("_" PackageName ".jar"->Content2)
+K action wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
+L action (Project$visiblePaths.filter(DeskPath->os$time(DeskPath) > Project$outTime("compile_start.txt")) = {})$[fearlessProjectErrorFilesChangedDuringCompile]
+M action Project$fearless_out-= "_" PackageName ".unfinished"
 
 Implementation notes:
 frontend$checkMapsUnchanged(PackageName,Project$rankFiles,Project$json(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
