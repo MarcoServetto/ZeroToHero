@@ -78,6 +78,7 @@ List<List<Line>> sections(Path p, List<Line> lines){
 void section(Path p, List<List<Line>> sections, int i){
   var head= sections.get(i).getFirst();
   var rest= sections.get(i).subList(1, sections.get(i).size());
+  if (!head.text().matches("Text: *")){ sections.get(i).forEach(l -> equalities(p, l, l == head && head.text().matches("(Notation|Signature).*"))); }
   switch (head.text().replaceFirst(" *$", "")){
     case "Text:", "Invariant:" -> {}
     case "Implementation notes:" -> { if (i + 1 < sections.size()){ error(p, head.number(), "the \"Implementation notes:\" section is not the last section of its document."); } }
@@ -89,6 +90,20 @@ void section(Path p, List<List<Line>> sections, int i){
     case String s when s.startsWith("Signature: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the signature line \"%s\": a Signature section is one line \"Signature: \" followed by any text; one empty line separates a Signature section from the next section.".formatted(l.text(), head.text())));
     default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Define \" followed by any text and \":\", \"Invariant:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \" or \"Signature: \" followed by any text.".formatted(head.text()));
   }
+}
+void equalities(Path p, Line l, boolean adds){
+  var text= stringOrCommentRegex.matcher(l.text()).replaceAll("");
+  if (text.chars().filter(c -> c == '\u225D').count() > (adds ? 1 : 0)){ error(p, l.number(), "\"%s\" has \"\u225D\" outside string literals: \"\u225D\" is written only in the first line of a Notation section or of a Signature section, at most once in that line.".formatted(l.text())); }
+  if (adds && bareEquals(text)){ error(p, l.number(), "\"%s\" has \"=\" outside brackets and string literals: the first line of a Notation section or of a Signature section adds to the relation _=_ with \"\u225D\"; \"=\" is written in a condition.".formatted(l.text())); }
+}
+boolean bareEquals(String text){
+  int depth= 0;
+  for (char c: text.toCharArray()){
+    if ("([{".indexOf(c) >= 0){ depth++; }
+    if (")]}".indexOf(c) >= 0){ depth--; }
+    if (c == '=' && depth == 0){ return true; }
+  }
+  return false;
 }
 void grammarLine(Path p, Line l){
   var a= atomsLineRegex.matcher(l.text());
