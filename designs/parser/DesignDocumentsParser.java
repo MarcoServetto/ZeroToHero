@@ -2,7 +2,7 @@ record Line(int number, String text){}
 
 final Pattern newLineRegex= Pattern.compile("[\\x0B\\f\\r\\x85\\u2028\\u2029]");
 final Pattern stringOrCommentRegex= Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|//");
-final String nonterminalStart= "[A-Z\\u0391-\\u03A1\\u03A3-\\u03A9\\u03B1-\\u03C9\\u2102\\u210D\\u2115\\u2119\\u211A\\u211D\\u2124]";
+final String nonterminalStart= "[A-Z\\u0393\\u0394\\u0398\\u039B\\u039E\\u03A0\\u03A3\\u03A6\\u03A8\\u03A9\\u03B1-\\u03C9\\u2102\\u210D\\u2115\\u2119\\u211A\\u211D\\u2124]";
 final String nonterminal= nonterminalStart + "[A-Za-z0-9]*";
 final Pattern grammarLineRegex= Pattern.compile("(" + nonterminal + ") *::=.*");
 final Pattern atomRegex= Pattern.compile("#[A-Za-z][A-Za-z0-9]*");
@@ -94,7 +94,7 @@ void grammarLine(Path p, Line l){
   var a= atomsLineRegex.matcher(l.text());
   if (a.matches()){ atomsLine(p, l, a.group(1)); return; }
   var m= grammarLineRegex.matcher(l.text());
-  if (!m.matches()){ error(p, l.number(), "\"%s\" is not a grammar line: a grammar line is a Nonterminal (an uppercase letter, a Greek letter or one of the double-struck letters C H N P Q R Z, then letters and digits), any number of spaces, \"::=\", then any text; or atoms (\"#\", a letter, then letters and digits) separated by \", \", then \" in \" and a Nonterminal.".formatted(l.text())); return; }
+  if (!m.matches()){ error(p, l.number(), "\"%s\" is not a grammar line: a grammar line is a Nonterminal (an uppercase letter from A to Z, one of the Greek capitals Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega, a lowercase Greek letter, or one of the double-struck letters C H N P Q R Z; then letters and digits), any number of spaces, \"::=\", then any text; or atoms (\"#\", a letter, then letters and digits) separated by \", \", then \" in \" and a Nonterminal.".formatted(l.text())); return; }
   var first= defined.putIfAbsent(m.group(1), p + ":" + l.number());
   if (first != null){ error(p, l.number(), "the Nonterminal %s is defined again: %s defines it first.".formatted(m.group(1), first)); }
   if (withAtoms.containsKey(m.group(1))){ error(p, l.number(), "the Nonterminal %s is defined with \"::=\", but %s gives atoms to it: only a Nonterminal with no \"::=\" has atoms.".formatted(m.group(1), withAtoms.get(m.group(1)))); }
@@ -113,7 +113,7 @@ void wellFormedness(Path p, Line head, List<Line> rest, List<Line> before){
   var heads= before.stream().map(l -> grammarLineRegex.matcher(l.text())).filter(Matcher::matches).map(m -> m.group(1)).toList();
   for (var l: rest){
     var m= wellFormednessLineRegex.matcher(l.text());
-    if (!m.matches()){ error(p, l.number(), "\"%s\" is not a well formedness line: a well formedness line is \"in\", one or more spaces, a Nonterminal (an uppercase letter, a Greek letter or one of the double-struck letters C H N P Q R Z, then letters and digits), \":\", then any text.".formatted(l.text())); continue; }
+    if (!m.matches()){ error(p, l.number(), "\"%s\" is not a well formedness line: a well formedness line is \"in\", one or more spaces, a Nonterminal (an uppercase letter from A to Z, one of the Greek capitals Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega, a lowercase Greek letter, or one of the double-struck letters C H N P Q R Z; then letters and digits), \":\", then any text.".formatted(l.text())); continue; }
     if (afterGrammar && !heads.contains(m.group(1))){ error(p, l.number(), "\"%s\" constrains %s, but the Grammar section directly before does not define %s.".formatted(l.text(), m.group(1), m.group(1))); }
   }
 }
