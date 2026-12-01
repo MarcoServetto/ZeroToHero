@@ -6,8 +6,9 @@ final Pattern grammarLineRegex= Pattern.compile("([A-Z][A-Za-z0-9]*) *::=.*");
 final Pattern atomRegex= Pattern.compile("#[A-Za-z][A-Za-z0-9]*");
 final Pattern atomsLineRegex= Pattern.compile(atomRegex + "(?:, " + atomRegex + ")* in ([A-Z][A-Za-z0-9]*)");
 final Pattern wellFormednessLineRegex= Pattern.compile("in +([A-Z][A-Za-z0-9]*):.*");
-final Pattern keywordRegex= Pattern.compile(". (event|action|after|fact|if|try) .*");
-final Pattern ifRegex= Pattern.compile(". if .+ (return|error) .+");
+final Pattern keywordRegex= Pattern.compile(". (event|action|after|fact|if|error) .*");
+final Pattern ifRegex= Pattern.compile(". if .+ return .+");
+final Pattern propagateErrorRegex= Pattern.compile(". action propagate\\[(#[A-Za-z][A-Za-z0-9]*|[A-Z][A-Za-z0-9']*)\\] .+");
 final Map<String, String> defined= new HashMap<>();
 final Map<String, String> withAtoms= new HashMap<>();
 final Map<String, String> atoms= new HashMap<>();
@@ -128,7 +129,9 @@ void storyLines(Path p, List<Line> lines){
     if (i == 26){ error(p, l.number(), "this is story line 27 of its section: the labels go only from A to Z."); return; }
     var label= (char)('A' + i) + " ";
     if (!l.text().startsWith(label)){ error(p, l.number(), "\"%s\" is story line %d of its section, so it starts with \"%s\": the labels of a section are A, B, C, ... in order, each followed by a space.".formatted(l.text(), i + 1, label)); return; }
-    if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"fact\", \"if\" or \"try\", then a space and any text.".formatted(l.text())); continue; }
-    if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \" or \" error \", then any text.".formatted(l.text())); }
+    if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"fact\", \"if\" or \"error\", then a space and any text; \"action\" can be followed by \" try\" or \" propagate\".".formatted(l.text())); continue; }
+    if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \", then any text.".formatted(l.text())); }
+    if (l.text().startsWith(label + "action propagate[") && !propagateErrorRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" starts with \"action propagate[\", so it goes on with an Error (an atom or a metavariable), \"]\", a space and a condition.".formatted(l.text())); }
+    if (l.text().startsWith(label + "error ") && i + 1 < lines.size()){ error(p, l.number(), "\"%s\" has the keyword \"error\" and is not the last line of its section: an \"error\" line ends the call.".formatted(l.text())); }
   }
 }
