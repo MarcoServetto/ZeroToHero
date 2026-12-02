@@ -69,7 +69,7 @@ Signature: frontend$chooseExtensions(Content,OSExtensions) ends with value Conte
 //The extension of an "OpenWith" claim is of form "ffile" [0-9][0-9][0-9].
 //Those extensions are disjoint, and none of those extensions is in OSExtensions.
 
-Signature: fearlessManager$jsonBase ends with value Content//the json file of the package "base", which comes with fearlessManager
+Signature: fearlessManager.jsonBase ≝ Content//the json file of the package "base", which comes with fearlessManager
 
 Signature: Project$claimIconFile(TypeName,OSExtension) ends with value Base16//the path of a file that holds the image of the claim of the main TypeName on the extension OSExtension, as the json files of Project record that claim
 
@@ -114,6 +114,16 @@ Notation: FearlessOut.time(AnyText) ≝ Time where:
 Notation: FearlessOut.content(AnyText) ≝ Content where:
 - (AnyText->_,Content) in FearlessOut
 
+Signature: FearlessOut.json(PackageName) ≝ Content
+
+Notation: FearlessOut.json("base") ≝ fearlessManager.jsonBase
+
+Notation: FearlessOut.json(PackageName) ≝ FearlessOut.content("_" PackageName ".json") where:
+- PackageName != "base"
+
+Notation: FearlessOut.jsons ≝ fearlessManager.jsonBase Content1 .. Contentn where:
+- FearlessOut.filter(OutFile->OutFile = ("_" _PackageName ".json"->_)) = (_->_,Content1) .. (_->_,Contentn)
+
 Signature: os$clock(Base16) ends with value Time//the current time of the clock of the file system of the path that Base16 encodes
 
 Signature: Desk.fearlessFiles(Project) ≝ FearlessFiles
@@ -150,21 +160,17 @@ Define Project$checkCanRun(TypeName):
 A fact Project.#kind = Infos.msg(Kind)
 B action propagate[#fearlessProjectErrorIsNotOfKindCode] Kind = "code"
 C action propagate[#fearlessProjectErrorIsOutOfDate] Project$checkIsUpToDate(os$currentDesk())
-D action propagate frontend$mains(Project$jsons(os$currentDesk())) ends with value TypeNames
+D action propagate frontend$mains(Project$fearless_out.jsons) ends with value TypeNames
 E action propagate[#fearlessProjectErrorTypeIsNotAMain] TypeName in TypeNames
 F fact Project.#attenuators = Infos.map(TypeName1, TypeNameInfo1 .. TypeNamen, TypeNameInfon)
 G action propagate[#fearlessProjectErrorAttenuatedMainIsNotAMain] {TypeName1 .. TypeNamen} - {TypeNames} = {}
-H action propagate frontend$attenuators(Project$jsons(os$currentDesk())) ends with value TypeNames'
+H action propagate frontend$attenuators(Project$fearless_out.jsons) ends with value TypeNames'
 I action propagate[#fearlessProjectErrorAttenuatorIsNotAnAttenuator] {TypeNameInfo1.typeNames .. TypeNameInfon.typeNames} - {TypeNames'} = {}
-J action propagate frontend$dataTypes(Project$jsons(os$currentDesk())) ends with value TypeNames''
+J action propagate frontend$dataTypes(Project$fearless_out.jsons) ends with value TypeNames''
 K action propagate[#fearlessProjectErrorMountedTypeIsNotADataType] dom(Project.#mounts) - {TypeNames''} = {}
 L action propagate[#fearlessProjectErrorDataTypeIsNotMounted] dom(Project.#mounts) = {TypeNames''}
 
 Notation: Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen)).typeNames ≝ TypeName1 .. TypeNamen
-
-Define Project$jsons(Desk):
-A fact Desk.packages(Project) = PackageName1 .. PackageNamen
-B action propagate return fearlessManager$jsonBase Project$json(PackageName1) .. Project$json(PackageNamen)
 
 Define Project$compile:
 A fact Project$checkIsUpToDate(os$currentDesk())
@@ -209,18 +215,8 @@ Notation: Desk.lower(Project,PackageName) ≝ "base" Desk.packages(Project).filt
 
 Notation: Desk.higher(Project,PackageName) ≝ Desk.packages(Project).filter(PackageName'->Desk.rank(Project,PackageName') > Desk.rank(Project,PackageName))
 
-Define Project$lowerJsons(Desk,PackageName):
-A fact Desk.lower(Project,PackageName) = PackageName1 .. PackageNamen
-B action propagate return (PackageName1->Project$json(PackageName1)) .. (PackageNamen->Project$json(PackageNamen))
-
-Signature: Project$json(PackageName) ends with value Content
-
-Define Project$json("base"):
-A action propagate return fearlessManager$jsonBase
-
-Define Project$json(PackageName):
-A fact PackageName != "base"
-B action propagate return Project$fearless_out.content("_" PackageName ".json")
+Notation: Desk.lowerJsons(Project,PackageName,FearlessOut) ≝ (PackageName1->FearlessOut.json(PackageName1)) .. (PackageNamen->FearlessOut.json(PackageNamen)) where:
+- Desk.lower(Project,PackageName) = PackageName1 .. PackageNamen
 
 Notation: Desk.files(Project,PackageName) ≝ Desk.fearlessFiles(Project).filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/"))
 
@@ -238,7 +234,7 @@ C fact ("_" PackageName ".json"->_) in Project$fearless_out
 D fact Project$fearless_out.time("_" PackageName ".jar") = Time
 E fact Desk.visiblePaths(Project).filter(DeskPath->DeskPath = _DeskPath "_" PackageName _ and Desk.time(Desk.at(DeskPath)) > Time) = {}
 F fact Desk.sharedPaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time) = {}
-G action propagate frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName))
+G action propagate frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$fearless_out.json(PackageName))
 
 Define Project$compilePackage(Desk,PackageName):
 A fact no other define of Project$compilePackage(Desk,PackageName) holds.
@@ -246,7 +242,7 @@ B fact Desk.higher(Project,PackageName) = PackageName1 .. PackageNamen
 C action propagate Project$fearless_out+= ("_" PackageName ".unfinished"->"\n")
 D action propagate Project$fearless_out-= "_" PackageName ".jar"
 E action propagate Project$fearless_out-= "_" PackageName1 ".jar" .. Project$fearless_out-= "_" PackageNamen ".jar"
-F fact frontend.compile(PackageName,Desk.files(Project,PackageName),Desk.rankFiles(Project),Project$lowerJsons(Desk,PackageName)) = CompileResult
+F fact frontend.compile(PackageName,Desk.files(Project,PackageName),Desk.rankFiles(Project),Desk.lowerJsons(Project,PackageName,Project$fearless_out)) = CompileResult
 G action propagate[#fearlessProjectErrorPackageDoesNotCompile] CompileResult = ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
 H action propagate Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
 I action propagate Project$fearless_out+= ("_" PackageName ".html"->Content3)
@@ -263,10 +259,10 @@ B action return Content
 
 Define Project$withChosen(PackageName,Content):
 A fact ("_" PackageName ".json"->_) in Project$fearless_out
-B action propagate return frontend$carryChosen(Content,Project$json(PackageName))
+B action propagate return frontend$carryChosen(Content,Project$fearless_out.json(PackageName))
 
 Implementation notes:
-frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
+frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$fearless_out.json(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
 The path of a file inside a zip file, as fearless code sees that file, is the path that the method fearPath() of Coordinator/src/realSourceOracle/ZipEntry.java gives. The comment at the top of ZipEntry.java gives the encoding by example.
 A json file can map each main to two lists: the "Shortcut" claims of that main and the "OpenWith" claims of that main.
 A claim can be six strings: the type of the icon, the path of the image file, the zip files on the way to that image, the path of that image inside the innermost zip file, the extension that the source names, and the extension of the claim.
