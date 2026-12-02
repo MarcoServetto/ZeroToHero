@@ -79,33 +79,30 @@ Signature: Project$runMain(TypeName,MountedPaths,InputFile)
 //That main receives the type of its 'default icon': the type of the icon of the first "Shortcut" claim of that main, or base.IconsFearless when that main has no "Shortcut" claim.
 //That main receives the path of the program fearlessMessage.
 
-Define Project$checkShapeRules:
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.deskPath(Project.base16.taggedText) = DeskPath
-C action propagate[#fearlessProjectErrorIsNotWellShaped] Desk.wellShaped(DeskPath)
+Define Project$checkShapeRules(Desk):
+A fact Desk.deskPath(Project.base16.taggedText) = DeskPath
+B action propagate[#fearlessProjectErrorIsNotWellShaped] Desk.wellShaped(DeskPath)
 
-Define Project$checkPackages:
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.fearlessFiles(Project) = FearlessFile1 .. FearlessFilen
-C action propagate Project$checkPackageOf(FearlessFile1.fearlessPath) .. Project$checkPackageOf(FearlessFilen.fearlessPath)
+Define Project$checkPackages(Desk):
+A fact Desk.fearlessFiles(Project) = FearlessFile1 .. FearlessFilen
+B action propagate Project$checkPackageOf(Desk,FearlessFile1.fearlessPath) .. Project$checkPackageOf(Desk,FearlessFilen.fearlessPath)
 
-Define Project$checkPackageOf(FearlessPath):
+Define Project$checkPackageOf(Desk,FearlessPath):
 A fact FearlessPath = "/" ValidSegment1 .. "/" ValidSegmentm
 B fact (ValidSegment1 .. ValidSegmentm).filter(ValidSegment->ValidSegment = _PackageFolder) = PackageFolder1 .. PackageFoldern
 C action propagate[#fearlessProjectErrorPathIsInTwoPackages] n <= 1
-D if n = 1, return Project$checkPackageFolder(PackageFolder1,FearlessPath)
+D if n = 1, return Project$checkPackageFolder(Desk,PackageFolder1,FearlessPath)
 E fact n = 0
 F action propagate[#fearlessProjectErrorFearFileIsInNoPackage] not(FearlessPath = _ ".fear")
 
-Define Project$checkPackageFolder(PackageFolder,FearlessPath):
+Define Project$checkPackageFolder(Desk,PackageFolder,FearlessPath):
 A action propagate[#fearlessProjectErrorPackageNameIsNotValid] PackageFolder = "_" PackageName
 B action propagate[#fearlessProjectErrorPackageNameIsReserved] PackageName not in {"base", "rank"}
 C fact FearlessPath = _FearlessPath "/" ValidSegment
 D action propagate[#fearlessProjectErrorRankFileNameIsNotValid] not(ValidSegment = _InvalidRankFileName)
-E action propagate os$currentDesk() ends with value Desk
-F fact Desk.rankFiles(Project).filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/")) = FearlessFile1 .. FearlessFilen
-G action propagate[#fearlessProjectErrorPackageHasNoRankFile] n > 0
-H action propagate[#fearlessProjectErrorPackageHasManyRankFiles] n = 1
+E fact Desk.rankFiles(Project).filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/")) = FearlessFile1 .. FearlessFilen
+F action propagate[#fearlessProjectErrorPackageHasNoRankFile] n > 0
+G action propagate[#fearlessProjectErrorPackageHasManyRankFiles] n = 1
 
 Signature: Desk.visiblePaths(Project) ≝ DeskPaths
 
@@ -145,20 +142,19 @@ Define Project$fearless_out-= AnyText:
 A fact AnyText in Project$fearless_out
 B action delete the file AnyText directly inside the folder .fearless_out of Project.base16
 
-Define Project$checkIsUpToDate:
-A action propagate os$currentDesk() ends with value Desk
-B fact "compile_start.txt" in Project$fearless_out
-C fact Desk.visiblePaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
-D fact "last_compile_result.txt" in Project$fearless_out
-E fact Project$outTime("last_compile_result.txt") > Project$outTime("compile_start.txt")
-F fact Project.#kind = Infos.msg(Kind)
-G fact Project$outContent("last_compile_result.txt") ends with value "Accepted " Kind
+Define Project$checkIsUpToDate(Desk):
+A fact "compile_start.txt" in Project$fearless_out
+B fact Desk.visiblePaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
+C fact "last_compile_result.txt" in Project$fearless_out
+D fact Project$outTime("last_compile_result.txt") > Project$outTime("compile_start.txt")
+E fact Project.#kind = Infos.msg(Kind)
+F fact Project$outContent("last_compile_result.txt") ends with value "Accepted " Kind
 
 Define Project$checkCanRun(TypeName):
 A fact Project.#kind = Infos.msg(Kind)
 B action propagate[#fearlessProjectErrorIsNotOfKindCode] Kind = "code"
-C action propagate[#fearlessProjectErrorIsOutOfDate] Project$checkIsUpToDate
-D action propagate frontend$mains(Project$jsons) ends with value TypeNames
+C action propagate[#fearlessProjectErrorIsOutOfDate] Project$checkIsUpToDate(os$currentDesk())
+D action propagate frontend$mains(Project$jsons(os$currentDesk())) ends with value TypeNames
 E action propagate[#fearlessProjectErrorTypeIsNotAMain] TypeName in TypeNames
 F action propagate Project$checkAttenuators(Project.#attenuators)
 G action propagate Project$checkMountedTypes(Project.#mounts)
@@ -168,58 +164,55 @@ Signature: Project$checkAttenuators(Attenuator)
 Notation: Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen)).typeNames ≝ TypeName1 .. TypeNamen
 
 Define Project$checkAttenuators(Infos.map(TypeName1, TypeNameInfo1 .. TypeNamen, TypeNameInfon)):
-A action propagate frontend$mains(Project$jsons) ends with value TypeNames
+A action propagate frontend$mains(Project$jsons(os$currentDesk())) ends with value TypeNames
 B action propagate[#fearlessProjectErrorAttenuatedMainIsNotAMain] {TypeName1 .. TypeNamen} - {TypeNames} = {}
-C action propagate frontend$attenuators(Project$jsons) ends with value TypeNames'
+C action propagate frontend$attenuators(Project$jsons(os$currentDesk())) ends with value TypeNames'
 D action propagate[#fearlessProjectErrorAttenuatorIsNotAnAttenuator] {TypeNameInfo1.typeNames .. TypeNameInfon.typeNames} - {TypeNames'} = {}
 
 Signature: Project$checkMountedTypes(Mount)
 
 Define Project$checkMountedTypes(Mount):
-A action propagate frontend$dataTypes(Project$jsons) ends with value TypeNames
+A action propagate frontend$dataTypes(Project$jsons(os$currentDesk())) ends with value TypeNames
 B action propagate[#fearlessProjectErrorMountedTypeIsNotADataType] dom(Mount) - {TypeNames} = {}
 C action propagate[#fearlessProjectErrorDataTypeIsNotMounted] dom(Mount) = {TypeNames}
 
-Define Project$jsons:
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.packages(Project) = PackageName1 .. PackageNamen
-C action propagate return fearlessManager$jsonBase Project$json(PackageName1) .. Project$json(PackageNamen)
+Define Project$jsons(Desk):
+A fact Desk.packages(Project) = PackageName1 .. PackageNamen
+B action propagate return fearlessManager$jsonBase Project$json(PackageName1) .. Project$json(PackageNamen)
 
 Define Project$compile:
-A fact Project$checkIsUpToDate
+A fact Project$checkIsUpToDate(os$currentDesk())
 B fact Project.#kind = Infos.msg(Kind)
 C action propagate Project$fearless_out+= ("last_compile_result.txt"->"Accepted " Kind)
 
 Define Project$compile:
-A fact not(Project$checkIsUpToDate)
+A fact not(Project$checkIsUpToDate(os$currentDesk()))
 B action propagate Project$fearless_out+= ("compile_start.txt"->"\n")
 C action wait until the clock of the file system of Project.base16 is after the modification time of "compile_start.txt"
-D action propagate Project$checkShapeRules
-E action propagate Project$compileCode
+D action propagate Project$checkShapeRules(os$currentDesk())
+E action propagate Project$compileCode(os$currentDesk())
 F fact Project.#kind = Infos.msg(Kind)
 G action propagate Project$fearless_out+= ("last_compile_result.txt"->"Accepted " Kind)
 
-Define Project$compileCode:
+Define Project$compileCode(Desk):
 A fact Project.#kind != Infos.msg("code")
 
-Define Project$compileCode:
+Define Project$compileCode(Desk):
 A fact Project.#kind = Infos.msg("code")
-B action propagate Project$checkPackages
-C action propagate os$currentDesk() ends with value Desk
-D action propagate[#fearlessProjectErrorRankFilesAreNotValid] frontend.checkRankFiles(Desk.rankFiles(Project))
-E action propagate Project$cleanup
-F fact Desk.packages(Project) = PackageName1 .. PackageNamen
-G action propagate Project$compilePackage(PackageName1) .. Project$compilePackage(PackageNamen)
+B action propagate Project$checkPackages(Desk)
+C action propagate[#fearlessProjectErrorRankFilesAreNotValid] frontend.checkRankFiles(Desk.rankFiles(Project))
+D action propagate Project$cleanup(Desk)
+E fact Desk.packages(Project) = PackageName1 .. PackageNamen
+F action propagate Project$compilePackage(Desk,PackageName1) .. Project$compilePackage(Desk,PackageNamen)
 
-Define Project$cleanup:
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.packages(Project) = PackageName1 .. PackageNamen
-C fact "_" PackageName OutExtension in Project$fearless_out
-D fact PackageName not in {PackageName1 .. PackageNamen}
-E action propagate Project$removeAllOutputs
+Define Project$cleanup(Desk):
+A fact Desk.packages(Project) = PackageName1 .. PackageNamen
+B fact "_" PackageName OutExtension in Project$fearless_out
+C fact PackageName not in {PackageName1 .. PackageNamen}
+D action propagate Project$removeAllOutputs
 
-Define Project$cleanup:
-A fact no other define of Project$cleanup holds.
+Define Project$cleanup(Desk):
+A fact no other define of Project$cleanup(Desk) holds.
 B action propagate Project$removeUnexpected
 
 Define Project$removeAllOutputs:
@@ -235,10 +228,9 @@ Notation: Desk.lower(Project,PackageName) ≝ "base" Desk.packages(Project).filt
 
 Notation: Desk.higher(Project,PackageName) ≝ Desk.packages(Project).filter(PackageName'->Desk.rank(Project,PackageName') > Desk.rank(Project,PackageName))
 
-Define Project$lowerJsons(PackageName):
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.lower(Project,PackageName) = PackageName1 .. PackageNamen
-C action propagate return (PackageName1->Project$json(PackageName1)) .. (PackageNamen->Project$json(PackageNamen))
+Define Project$lowerJsons(Desk,PackageName):
+A fact Desk.lower(Project,PackageName) = PackageName1 .. PackageNamen
+B action propagate return (PackageName1->Project$json(PackageName1)) .. (PackageNamen->Project$json(PackageNamen))
 
 Signature: Project$json(PackageName) ends with value Content
 
@@ -258,19 +250,18 @@ Notation: Desk.rank(Project,PackageName) ≝ frontend.rank(FearlessPath "/_" Pac
 
 Notation: Desk.sharedPaths(Project) ≝ Desk.visiblePaths(Project).filter(DeskPath->DeskPath is a folder or a zip file, and not(a Segment of DeskPath after Project.base16 is "_" _PackageName))
 
-Define Project$compilePackage(PackageName):
-A action propagate os$currentDesk() ends with value Desk
-B fact "_" PackageName ".unfinished" not in Project$fearless_out
-C fact "_" PackageName ".jar" in Project$fearless_out
-D fact "_" PackageName ".json" in Project$fearless_out
-E fact Project$outTime("_" PackageName ".jar") ends with value Time
-F fact Desk.visiblePaths(Project).filter(DeskPath->DeskPath = _DeskPath "_" PackageName _ and Desk.time(Desk.at(DeskPath)) > Time) = {}
-G fact Desk.sharedPaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time) = {}
-H action propagate frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName))
+Define Project$compilePackage(Desk,PackageName):
+A fact "_" PackageName ".unfinished" not in Project$fearless_out
+B fact "_" PackageName ".jar" in Project$fearless_out
+C fact "_" PackageName ".json" in Project$fearless_out
+D fact Project$outTime("_" PackageName ".jar") ends with value Time
+E fact Desk.visiblePaths(Project).filter(DeskPath->DeskPath = _DeskPath "_" PackageName _ and Desk.time(Desk.at(DeskPath)) > Time) = {}
+F fact Desk.sharedPaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time) = {}
+G action propagate frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName))
 
-Define Project$compilePackage(PackageName):
-A fact no other define of Project$compilePackage(PackageName) holds.
-B action propagate Project$forceCompilePackage(PackageName)
+Define Project$compilePackage(Desk,PackageName):
+A fact no other define of Project$compilePackage(Desk,PackageName) holds.
+B action propagate Project$forceCompilePackage(Desk,PackageName)
 
 Define Project$withChosen(PackageName,Content):
 A fact "_" PackageName ".json" not in Project$fearless_out
@@ -280,22 +271,21 @@ Define Project$withChosen(PackageName,Content):
 A fact "_" PackageName ".json" in Project$fearless_out
 B action propagate return frontend$carryChosen(Content,Project$json(PackageName))
 
-Define Project$forceCompilePackage(PackageName):
-A action propagate os$currentDesk() ends with value Desk
-B fact Desk.higher(Project,PackageName) = PackageName1 .. PackageNamen
-C action propagate Project$fearless_out+= ("_" PackageName ".unfinished"->"\n")
-D action propagate Project$fearless_out-= "_" PackageName ".jar"
-E action propagate Project$fearless_out-= "_" PackageName1 ".jar" .. Project$fearless_out-= "_" PackageNamen ".jar"
-F fact frontend.compile(PackageName,Desk.files(Project,PackageName),Desk.rankFiles(Project),Project$lowerJsons(PackageName)) = CompileResult
-G action propagate[#fearlessProjectErrorPackageDoesNotCompile] CompileResult = ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
-H action propagate Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
-I action propagate Project$fearless_out+= ("_" PackageName ".html"->Content3)
-J action propagate Project$fearless_out+= ("_" PackageName ".txt"->Content4)
-K action propagate Project$fearless_out+= ("_" PackageName ".jar"->Content2)
-L action propagate wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
-M action propagate os$currentDesk() ends with value Desk'
-N action propagate[#fearlessProjectErrorFilesChangedDuringCompile] Desk'.visiblePaths(Project).filter(DeskPath->Desk'.time(Desk'.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
-O action propagate Project$fearless_out-= "_" PackageName ".unfinished"
+Define Project$forceCompilePackage(Desk,PackageName):
+A fact Desk.higher(Project,PackageName) = PackageName1 .. PackageNamen
+B action propagate Project$fearless_out+= ("_" PackageName ".unfinished"->"\n")
+C action propagate Project$fearless_out-= "_" PackageName ".jar"
+D action propagate Project$fearless_out-= "_" PackageName1 ".jar" .. Project$fearless_out-= "_" PackageNamen ".jar"
+E fact frontend.compile(PackageName,Desk.files(Project,PackageName),Desk.rankFiles(Project),Project$lowerJsons(Desk,PackageName)) = CompileResult
+F action propagate[#fearlessProjectErrorPackageDoesNotCompile] CompileResult = ("json"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
+G action propagate Project$fearless_out+= ("_" PackageName ".json"->Project$withChosen(PackageName,Content1))
+H action propagate Project$fearless_out+= ("_" PackageName ".html"->Content3)
+I action propagate Project$fearless_out+= ("_" PackageName ".txt"->Content4)
+J action propagate Project$fearless_out+= ("_" PackageName ".jar"->Content2)
+K action propagate wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
+L action propagate os$currentDesk() ends with value Desk'
+M action propagate[#fearlessProjectErrorFilesChangedDuringCompile] Desk'.visiblePaths(Project).filter(DeskPath->Desk'.time(Desk'.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
+N action propagate Project$fearless_out-= "_" PackageName ".unfinished"
 
 Implementation notes:
 frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the json file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName. Double check that the code does this.
