@@ -19,9 +19,12 @@ CompileResult ::= Out | "error(" Str ")"
 OutExtension ::= ".json" | ".jar" | ".html" | ".txt" | ".unfinished"
 MountedPaths ::= MountedPath1 .. MountedPathn
 MountedPath ::= (TypeName->Base16)
+FearlessOut ::= OutFile1 .. OutFilen
+OutFile ::= (AnyText->Time,Content)
 
 Well formedness:
 in InvalidRankFileName: not(InvalidRankFileName = _RankFileName)
+in FearlessOut: if FearlessOut = (AnyText1->_) .. (AnyTextn->_), then AnyText1 .. AnyTextn are disjoint
 
 Notation: Project.base16 ≝ Base16 where:
 - Project.#path = Infos.msg(Base16.taggedText)
@@ -103,9 +106,13 @@ Notation: DeskPath Segment1 .. Segmentn in Desk.visiblePaths(Project) where:
 - Desk.at(DeskPath Segment1 .. Segmentn) = _Element
 - for each i in 1..n: not Desk.isHidden(Segmenti)
 
-Signature: Project$outTime(AnyText) ends with value Time//the modification time of the file AnyText directly inside the folder .fearless_out of Project.base16
+Signature: Project$fearless_out ends with value FearlessOut//the files directly inside the folder .fearless_out of Project.base16 at that moment, each with its name, its modification time and its content; no file when Project.base16 has no folder .fearless_out
 
-Signature: Project$outContent(AnyText) ends with value Content//the content of the file AnyText directly inside the folder .fearless_out of Project.base16
+Notation: FearlessOut.time(AnyText) ≝ Time where:
+- (AnyText->Time,_) in FearlessOut
+
+Notation: FearlessOut.content(AnyText) ≝ Content where:
+- (AnyText->_,Content) in FearlessOut
 
 Signature: os$clock(Base16) ends with value Time//the current time of the clock of the file system of the path that Base16 encodes
 
@@ -119,28 +126,25 @@ Notation: (FearlessPath->Content) in Desk.fearlessFiles(Project) where:
 - a file inside a zip file inside Project.base16 has content Content
 - FearlessPath is the path of that file as fearless code sees that file
 
-Define Project$fearless_out:
-A action return the set of the names of the files directly inside the folder .fearless_out of Project.base16
-
 Define Project$fearless_out+= (AnyText->Content):
 A action create the folder .fearless_out when Project.base16 has no folder .fearless_out
 B action write the file AnyText directly inside the folder .fearless_out of Project.base16, with content Content
 C after the file AnyText has a new modification time.
 
 Define Project$fearless_out-= AnyText:
-A fact AnyText not in Project$fearless_out
+A fact (AnyText->_) not in Project$fearless_out
 
 Define Project$fearless_out-= AnyText:
-A fact AnyText in Project$fearless_out
+A fact (AnyText->_) in Project$fearless_out
 B action delete the file AnyText directly inside the folder .fearless_out of Project.base16
 
 Define Project$checkIsUpToDate(Desk):
-A fact "compile_start.txt" in Project$fearless_out
-B fact Desk.visiblePaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
-C fact "last_compile_result.txt" in Project$fearless_out
-D fact Project$outTime("last_compile_result.txt") > Project$outTime("compile_start.txt")
+A fact ("compile_start.txt"->_) in Project$fearless_out
+B fact Desk.visiblePaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Project$fearless_out.time("compile_start.txt")) = {}
+C fact ("last_compile_result.txt"->_) in Project$fearless_out
+D fact Project$fearless_out.time("last_compile_result.txt") > Project$fearless_out.time("compile_start.txt")
 E fact Project.#kind = Infos.msg(Kind)
-F fact Project$outContent("last_compile_result.txt") ends with value "Accepted " Kind
+F fact Project$fearless_out.content("last_compile_result.txt") = "Accepted " Kind
 
 Define Project$checkCanRun(TypeName):
 A fact Project.#kind = Infos.msg(Kind)
@@ -190,7 +194,7 @@ G action propagate Project$compilePackage(Desk,PackageName1) .. Project$compileP
 
 Define Project$cleanup(Desk):
 A fact Desk.packages(Project) = PackageName1 .. PackageNamen
-B fact "_" PackageName _OutExtension in Project$fearless_out
+B fact ("_" PackageName _OutExtension->_) in Project$fearless_out
 C fact PackageName not in {PackageName1 .. PackageNamen}
 D action delete everything directly inside the folder .fearless_out of Project.base16, except the files "compile_start.txt" and "last_compile_result.txt"
 
@@ -216,7 +220,7 @@ A action propagate return fearlessManager$jsonBase
 
 Define Project$json(PackageName):
 A fact PackageName != "base"
-B action return the content of the file "_" PackageName ".json" directly inside the folder .fearless_out of Project.base16
+B action propagate return Project$fearless_out.content("_" PackageName ".json")
 
 Notation: Desk.files(Project,PackageName) ≝ Desk.fearlessFiles(Project).filter(FearlessFile->FearlessFile.fearlessPath.contains("/_" PackageName "/"))
 
@@ -228,10 +232,10 @@ Notation: Desk.rank(Project,PackageName) ≝ frontend.rank(FearlessPath "/_" Pac
 Notation: Desk.sharedPaths(Project) ≝ Desk.visiblePaths(Project).filter(DeskPath->DeskPath is a folder or a zip file, and not(a Segment of DeskPath after Project.base16 is "_" _PackageName))
 
 Define Project$compilePackage(Desk,PackageName):
-A fact "_" PackageName ".unfinished" not in Project$fearless_out
-B fact "_" PackageName ".jar" in Project$fearless_out
-C fact "_" PackageName ".json" in Project$fearless_out
-D fact Project$outTime("_" PackageName ".jar") ends with value Time
+A fact ("_" PackageName ".unfinished"->_) not in Project$fearless_out
+B fact ("_" PackageName ".jar"->_) in Project$fearless_out
+C fact ("_" PackageName ".json"->_) in Project$fearless_out
+D fact Project$fearless_out.time("_" PackageName ".jar") = Time
 E fact Desk.visiblePaths(Project).filter(DeskPath->DeskPath = _DeskPath "_" PackageName _ and Desk.time(Desk.at(DeskPath)) > Time) = {}
 F fact Desk.sharedPaths(Project).filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time) = {}
 G action propagate frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$json(PackageName))
@@ -248,17 +252,17 @@ H action propagate Project$fearless_out+= ("_" PackageName ".json"->Project$with
 I action propagate Project$fearless_out+= ("_" PackageName ".html"->Content3)
 J action propagate Project$fearless_out+= ("_" PackageName ".txt"->Content4)
 K action propagate Project$fearless_out+= ("_" PackageName ".jar"->Content2)
-L action propagate wait until os$clock(Project.base16) > Project$outTime("_" PackageName ".jar")
+L action propagate wait until os$clock(Project.base16) > Project$fearless_out.time("_" PackageName ".jar")
 M action propagate os$currentDesk() ends with value Desk'
-N action propagate[#fearlessProjectErrorFilesChangedDuringCompile] Desk'.visiblePaths(Project).filter(DeskPath->Desk'.time(Desk'.at(DeskPath)) > Project$outTime("compile_start.txt")) = {}
+N action propagate[#fearlessProjectErrorFilesChangedDuringCompile] Desk'.visiblePaths(Project).filter(DeskPath->Desk'.time(Desk'.at(DeskPath)) > Project$fearless_out.time("compile_start.txt")) = {}
 O action propagate Project$fearless_out-= "_" PackageName ".unfinished"
 
 Define Project$withChosen(PackageName,Content):
-A fact "_" PackageName ".json" not in Project$fearless_out
+A fact ("_" PackageName ".json"->_) not in Project$fearless_out
 B action return Content
 
 Define Project$withChosen(PackageName,Content):
-A fact "_" PackageName ".json" in Project$fearless_out
+A fact ("_" PackageName ".json"->_) in Project$fearless_out
 B action propagate return frontend$carryChosen(Content,Project$json(PackageName))
 
 Implementation notes:
