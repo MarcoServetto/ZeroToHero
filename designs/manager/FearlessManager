@@ -66,13 +66,13 @@ Info ::= Infos.msg(Str) | Infos.list(Info1 .. Infon) | Infos.map(Str1, Info1 .. 
 LockFile ::= "no_manager.lock" | "candidate_manager.lock" | "single_manager_at_" Port ".lock"
 Port ::= DigitPos Digit1 .. Digitn
 Queue ::= "\t" Message1 "\n" .. "\t" Messagen "\n"
-LongLivedMessage ::= "Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile | "Compile Full(" ProjectName " " Base16 ")"//Some Messages are also LongLivedMessage
+LongLivedMessage ::= run(full(ProjectName,Base16),TypeName,InputFile) | compile(full(ProjectName,Base16))//Some Messages are also LongLivedMessage
 LongLivedMap ::= (Base161->LongLivedMessage1) .. (Base16n->LongLivedMessagen)
 IconLines ::= IconLine1 .. IconLinen
 IconLine ::= (OSExtension->Base16)
 Openers ::= Opener1 .. Openern
-Opener ::= Base16 " " Message
-DirectMessage ::= "EditMetadata " Info | "Terminate " Base16 | "DeleteCache Full(" ProjectName " " Base16 ")" | "RefreshCache" | "Openers " Base16 | "Extensions" | "Quit"
+Opener ::= (Base16,Message)
+DirectMessage ::= editMetadata(Info) | terminate(Base16) | deleteCache(full(ProjectName,Base16)) | refreshCache | openers(Base16) | extensions | quit
 
 Well formedness:
 in LongLivedMap: Base161 .. Base16n are disjoint
@@ -139,7 +139,8 @@ Signature: Names.mountedPaths(Mount) ≝ MountedPaths
 Notation: Names.mountedPaths(Infos.map(TypeName1, Infos.msg(ProjectName1) .. TypeNamen, Infos.msg(ProjectNamen))) ≝ (TypeName1->Names.projectNameToBase16(ProjectName1)) .. (TypeNamen->Names.projectNameToBase16(ProjectNamen))
 
 Notation: Target in Message.targets where:
-- Message = _ Target _
+- Message = _Symbol(Symbols)
+- Target in {Symbols}
 
 Notation: Message.needsDelegation where:
 - not(Message = _DirectMessage)
@@ -195,7 +196,7 @@ C action propagate return fearlessManager$editMetadata(ProjectsInfo,Names)
 Define fearlessManager$editMetadata(ProjectsInfo):
 A fact ProjectsInfo.paths != fearlessManager.projectsInfo.paths
 B fact not(os$currentDesk().namesAfterEdit(fearlessManager.names,fearlessManager.projectsInfo,ProjectsInfo) = _Names)//undefined when the entries of the two Notations of Desk.namesAfterEdit break the Well formedness of Names: a ProjectName is repeated
-C action fearlessManager.queue= "\tRefreshCache\n" fearlessManager.queue
+C action fearlessManager.queue= "\t" refreshCache "\n" fearlessManager.queue
 D error #messageErrorNewMetadataIsNotValid
 
 Notation: ProjectsInfo.sameProject(ProjectsInfo',Base16) where:
@@ -204,10 +205,10 @@ Notation: ProjectsInfo.sameProject(ProjectsInfo',Base16) where:
 
 Signature: ProjectsInfo.sameProjectsOf(ProjectsInfo',Names,LongLivedMessage)
 
-Notation: ProjectsInfo.sameProjectsOf(ProjectsInfo',Names,"Compile Full(" ProjectName " " Base16 ")") where:
+Notation: ProjectsInfo.sameProjectsOf(ProjectsInfo',Names,compile(full(ProjectName,Base16))) where:
 - ProjectsInfo.sameProject(ProjectsInfo',Base16)
 
-Notation: ProjectsInfo.sameProjectsOf(ProjectsInfo',Names,"Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile) where:
+Notation: ProjectsInfo.sameProjectsOf(ProjectsInfo',Names,run(full(ProjectName,Base16),TypeName,InputFile)) where:
 - ProjectsInfo.sameProject(ProjectsInfo',Base16)
 - ProjectsInfo.get(Base16).#mounts = Infos.map(TypeName1, Infos.msg(ProjectName1) .. TypeNamen, Infos.msg(ProjectNamen))
 - forall ProjectName' in {ProjectName1 .. ProjectNamen}, ProjectsInfo.sameProject(ProjectsInfo',Names.projectNameToBase16(ProjectName'))
@@ -226,21 +227,21 @@ I action fearlessManager tells the manager gui, if the manager gui runs, to read
 
 Signature: fearlessManager$checkFullTargetIsCorrect(Target)
 
-Define fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")"):
+Define fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16)):
 A fact not(fearlessManager.projectsInfo.get(Base16) = _Project)
 B error #messageErrorBase16NotAssociatedWithAnyRegisteredProject
 
-Define fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")"):
+Define fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16)):
 A fact fearlessManager.projectsInfo.get(Base16) = _Project
 B action propagate os$currentDesk() ends with value Desk
 C fact Desk.projectName(Base16.taggedText) = ProjectName
 D fact fearlessManager.names.projectNameToBase16(ProjectName) = Base16
 
-Define fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")"):
+Define fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16)):
 A fact fearlessManager.projectsInfo.get(Base16) = _Project
 B action propagate os$currentDesk() ends with value Desk
 C fact not(Desk.projectName(Base16.taggedText) = ProjectName) or not(fearlessManager.names.projectNameToBase16(ProjectName) = Base16)
-D action fearlessManager.queue= "\tRefreshCache\n" fearlessManager.queue
+D action fearlessManager.queue= "\t" refreshCache "\n" fearlessManager.queue
 E error #messageErrorNameNotAssociatedWithBase16
 
 Signature: fearlessManager$claimedExtensions ends with value OSExtensions
@@ -253,7 +254,7 @@ D fact not(OSExtension = _FearlessExtension)
 
 Signature: fearlessManager$openers(Base16) ends with value Openers
 
-Define Base16'' " " "Run Full(" ProjectName " " Base16 ") " TypeName " " Base16' in fearlessManager$openers(Base16'):
+Define (Base16'',run(full(ProjectName,Base16),TypeName,Base16')) in fearlessManager$openers(Base16'):
 A fact fearlessManager.projectsInfo.get(Base16) = Project
 B fact Project.#kind = Infos.msg("code")
 C action propagate frontend$claims(Project$fearless_out.jsons,Base16'.extension) ends with value TypeNames
@@ -273,63 +274,63 @@ D action propagate return fearlessManager$assetFile("base.IconsConflict")
 
 Signature: fearlessManager$delegate(Message) ends with value Message'
 
-Define fearlessManager$delegate("EditMetadata " Base16):
+Define fearlessManager$delegate(editMetadata(Base16)):
 A action propagate[#messageErrorNoInfoInFileAtBase16] the file at Base16 holds Info serialized
-B action return "EditMetadata " Info
+B action return editMetadata(Info)
 
 Define fearlessManager$delegate(Message):
-A fact "Name(" ProjectName ")" in Message.targets
-B if fearlessManager.names.projectNameToBase16(ProjectName) = Base16, return Message["Name(" ProjectName ")"="Full(" ProjectName " " Base16 ")"]
+A fact name(ProjectName) in Message.targets
+B if fearlessManager.names.projectNameToBase16(ProjectName) = Base16, return Message[name(ProjectName)=full(ProjectName,Base16)]
 C fact not(fearlessManager.names.projectNameToBase16(ProjectName) = _Base16)
-D action fearlessManager.queue= "\tRefreshCache\n" fearlessManager.queue
+D action fearlessManager.queue= "\t" refreshCache "\n" fearlessManager.queue
 E error #messageErrorNameNotAssociatedWithAnyRegisteredProject
 
-Define fearlessManager$delegate("Register " Base16):
+Define fearlessManager$delegate(register(Base16)):
 A fact Base16.taggedText = TaggedText
-B if TaggedText in fearlessManager.projectsInfo.paths, return "EditMetadata " fearlessManager.projectsInfo
+B if TaggedText in fearlessManager.projectsInfo.paths, return editMetadata(fearlessManager.projectsInfo)
 C fact TaggedText not in fearlessManager.projectsInfo.paths
-D action return "EditMetadata " fearlessManager.projectsInfo[+=Infos.map(#path, Infos.msg(TaggedText), #kind, Infos.msg("idle"), #mounts, Infos.map(), #attenuators, Infos.map())]//"idle" is a Kind, so Infos.msg("idle") is Infos.msg("idle".str)
+D action return editMetadata(fearlessManager.projectsInfo[+=Infos.map(#path, Infos.msg(TaggedText), #kind, Infos.msg("idle"), #mounts, Infos.map(), #attenuators, Infos.map())])//"idle" is a Kind, so Infos.msg("idle") is Infos.msg("idle".str)
 
-Define fearlessManager$delegate("Forget " Base16):
+Define fearlessManager$delegate(forget(Base16)):
 A action propagate[#messageErrorBase16NotAssociatedWithAnyRegisteredProject] fearlessManager.projectsInfo.get(Base16) = Project
-B action return "EditMetadata " fearlessManager.projectsInfo[-=Project]
+B action return editMetadata(fearlessManager.projectsInfo[-=Project])
 
-Define fearlessManager$delegate("Forget Full(" ProjectName " " Base16 ")"):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
-B action return "Forget " Base16
+Define fearlessManager$delegate(forget(full(ProjectName,Base16))):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
+B action return forget(Base16)
 
-Define fearlessManager$delegate("Kind Full(" ProjectName " " Base16 ") " Kind):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+Define fearlessManager$delegate(kind(full(ProjectName,Base16),Kind)):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 B fact fearlessManager.projectsInfo.get(Base16) = Project
-C action return "EditMetadata " fearlessManager.projectsInfo[Project=Project[#kind=Infos.msg(Kind)]]
+C action return editMetadata(fearlessManager.projectsInfo[Project=Project[#kind=Infos.msg(Kind)]])
 
-Define fearlessManager$delegate("Mount Full(" ProjectName " " Base16 ") " TypeName " Full(" ProjectName' " " Base16' ")"):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
-B action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName' " " Base16' ")")
+Define fearlessManager$delegate(mount(full(ProjectName,Base16),TypeName,full(ProjectName',Base16'))):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
+B action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName',Base16'))
 C fact fearlessManager.projectsInfo.get(Base16) = Project
-D action return "EditMetadata " fearlessManager.projectsInfo[Project=Project[#mounts+=(TypeName->Infos.msg(ProjectName'))]]
+D action return editMetadata(fearlessManager.projectsInfo[Project=Project[#mounts+=(TypeName->Infos.msg(ProjectName'))]])
 
-Define fearlessManager$delegate("Unmount Full(" ProjectName " " Base16 ") " TypeName):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+Define fearlessManager$delegate(unmount(full(ProjectName,Base16),TypeName)):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 B fact fearlessManager.projectsInfo.get(Base16) = Project
-C action return "EditMetadata " fearlessManager.projectsInfo[Project=Project[#mounts-=TypeName]]
+C action return editMetadata(fearlessManager.projectsInfo[Project=Project[#mounts-=TypeName]])
 
-Define fearlessManager$delegate("Attenuate Full(" ProjectName " " Base16 ") " TypeName " " TypeName1 " ".." " TypeNamen):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+Define fearlessManager$delegate(attenuate(full(ProjectName,Base16),TypeName,[TypeName1 .. TypeNamen])):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 B fact fearlessManager.projectsInfo.get(Base16) = Project
-C action return "EditMetadata " fearlessManager.projectsInfo[Project=Project[#attenuators+=(TypeName->Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen)))]]
+C action return editMetadata(fearlessManager.projectsInfo[Project=Project[#attenuators+=(TypeName->Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen)))]])
 
 Define fearlessManager$checkProjectIsNotBusy(ProjectName,Base16):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 B action propagate[#messageErrorProjectIsBusy] Base16 not in dom(fearlessManager.longLivedMessages)
 
 Notation: ProjectName in LongLivedMap.mountedNames(ProjectsInfo) where:
-- (Base16->"Run Full(" _ " " Base16 ") " _ " " _) in LongLivedMap
+- (Base16->run(full(_,Base16),_,_)) in LongLivedMap
 - (_->Infos.msg(ProjectName)) in ProjectsInfo.get(Base16).#mounts
 
 Notation: (Base16->LongLivedMessage) in LongLivedMap.runsMounting(ProjectsInfo,ProjectName) where:
 - (Base16->LongLivedMessage) in LongLivedMap
-- LongLivedMessage = "Run Full(" _ " " Base16 ") " _ " " _
+- LongLivedMessage = run(full(_,Base16),_,_)
 - (_->Infos.msg(ProjectName)) in ProjectsInfo.get(Base16).#mounts
 
 Define fearlessManager$deleteCache(ProjectName,Base16):
@@ -340,12 +341,12 @@ D action fearlessManager removes the folder .fearless_out of the fearless projec
 
 Define fearlessManager$checkMountedProject(ProjectName):
 A fact not(fearlessManager.names.projectNameToBase16(ProjectName) = _Base16)
-B action fearlessManager.queue= "\tRefreshCache\n" fearlessManager.queue
+B action fearlessManager.queue= "\t" refreshCache "\n" fearlessManager.queue
 C error #messageErrorNameNotAssociatedWithAnyRegisteredProject
 
 Define fearlessManager$checkMountedProject(ProjectName):
 A fact fearlessManager.names.projectNameToBase16(ProjectName) = Base16
-B action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+B action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 C fact fearlessManager.projectsInfo.get(Base16).#kind = Infos.msg(Kind)
 D action propagate[#messageErrorMountedProjectIsNotOfKindData] Kind = "data"
 E action propagate[#messageErrorProjectIsBusy] Base16 not in dom(fearlessManager.longLivedMessages)
@@ -362,26 +363,26 @@ D error Error
 
 Define fearlessManager$endMainsMounting(ProjectName):
 A fact fearlessManager.longLivedMessages.runsMounting(fearlessManager.projectsInfo,ProjectName) = (Base161->_) .. (Base16n->_)
-B action fearlessManager.queue= "\t" "Terminate " Base161 "\n" .. "\t" "Terminate " Base16n "\n" fearlessManager.queue
+B action fearlessManager.queue= "\t" terminate(Base161) "\n" .. "\t" terminate(Base16n) "\n" fearlessManager.queue
 //later: the sender of a Run that ends this way is told why
 
 Signature: fearlessManager$dispatch(LongLivedMessage)
 
-Define fearlessManager$dispatch("Compile Full(" ProjectName " " Base16 ")"):
+Define fearlessManager$dispatch(compile(full(ProjectName,Base16))):
 A action propagate fearlessManager$checkProjectIsNotBusy(ProjectName,Base16)
-B action fearlessManager.longLivedMessages+= (Base16->"Compile Full(" ProjectName " " Base16 ")")
+B action fearlessManager.longLivedMessages+= (Base16->compile(full(ProjectName,Base16)))
 
-Define fearlessManager$dispatch("Run Full(" ProjectName " " Base16 ") " TypeName " NoFile"):
-A fact (Base16->"Run Full(" ProjectName " " Base16 ") " TypeName " " _) in fearlessManager.longLivedMessages
-B action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+Define fearlessManager$dispatch(run(full(ProjectName,Base16),TypeName,noFile)):
+A fact (Base16->run(full(ProjectName,Base16),TypeName,_)) in fearlessManager.longLivedMessages
+B action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 
-Define fearlessManager$dispatch("Run Full(" ProjectName " " Base16 ") " TypeName " " Base16'):
-A fact (Base16->"Run Full(" ProjectName " " Base16 ") " TypeName " " _) in fearlessManager.longLivedMessages
-B action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
+Define fearlessManager$dispatch(run(full(ProjectName,Base16),TypeName,Base16')):
+A fact (Base16->run(full(ProjectName,Base16),TypeName,_)) in fearlessManager.longLivedMessages
+B action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
 C action the 'child process' of that run gets the file at Base16' as one more input file of the main TypeName
 
-Define fearlessManager$dispatch("Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile):
-A fact (Base16->"Run Full(" ProjectName " " Base16 ") " TypeName " " _) not in fearlessManager.longLivedMessages
+Define fearlessManager$dispatch(run(full(ProjectName,Base16),TypeName,InputFile)):
+A fact (Base16->run(full(ProjectName,Base16),TypeName,_)) not in fearlessManager.longLivedMessages
 B action propagate fearlessManager$checkProjectIsNotBusy(ProjectName,Base16)
 C action propagate fearlessManager.projectsInfo.get(Base16)$checkCanRun(TypeName)
 D fact fearlessManager.projectsInfo.get(Base16).#mounts = Infos.map(TypeName1, Infos.msg(ProjectName1) .. TypeNamen, Infos.msg(ProjectNamen))
@@ -390,16 +391,16 @@ F action fearlessManager takes, at the same time, the lock in the folder locks o
 //later: the form of the files of the folder locks, and how a lock is taken
 G action propagate fearlessManager$compileMountedProject(ProjectName1) .. fearlessManager$compileMountedProject(ProjectNamen)
 //later: a second kind of data, for a Fearless project that no program edits, comes back when fearlessManager needs to know that a Fearless project of kind "data" does not change and the types that the running Fearless projects mount that Fearless project on can not tell.
-H action fearlessManager.longLivedMessages+= (Base16->"Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile)
+H action fearlessManager.longLivedMessages+= (Base16->run(full(ProjectName,Base16),TypeName,InputFile))
 
-Define fearlessManager$delegate("Terminate Full(" ProjectName " " Base16 ")"):
-A action propagate fearlessManager$checkFullTargetIsCorrect("Full(" ProjectName " " Base16 ")")
-B action return "Terminate " Base16
+Define fearlessManager$delegate(terminate(full(ProjectName,Base16))):
+A action propagate fearlessManager$checkFullTargetIsCorrect(full(ProjectName,Base16))
+B action return terminate(Base16)
 
 Invariant:
 at every moment, at most one fearlessManager is the 'single' manager of one managerFolder.
-at every moment, for each (Base16->"Run Full(" _ " " Base16 ") " _ " " _) in fearlessManager.longLivedMessages, fearlessManager.projectsInfo.get(Base16).#kind = Infos.msg("code").
-at every moment, for each (Base16->"Run Full(" _ " " Base16 ") " _ " " _) in fearlessManager.longLivedMessages and each (_->Infos.msg(ProjectName)) in fearlessManager.projectsInfo.get(Base16).#mounts, fearlessManager.names.projectNameToProject(fearlessManager.projectsInfo,ProjectName) = _
+at every moment, for each (Base16->run(full(_,Base16),_,_)) in fearlessManager.longLivedMessages, fearlessManager.projectsInfo.get(Base16).#kind = Infos.msg("code").
+at every moment, for each (Base16->run(full(_,Base16),_,_)) in fearlessManager.longLivedMessages and each (_->Infos.msg(ProjectName)) in fearlessManager.projectsInfo.get(Base16).#mounts, fearlessManager.names.projectNameToProject(fearlessManager.projectsInfo,ProjectName) = _
 
 Define fearlessManager$loadProjectsInfo():
 A fact the file projects.info holds Info serialized.
@@ -521,74 +522,74 @@ D action try fearlessManager$delegate(Message) ends with error Error
 E action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact fearlessManager.queue = "\t" "EditMetadata " Info "\n" Queue
+A fact fearlessManager.queue = "\t" editMetadata(Info) "\n" Queue
 B action fearlessManager.queue= Queue
 C action try fearlessManager$editMetadata(Info) ends with done
 D action fearlessManager answers "Applied\n"
 
 Story:
-A fact fearlessManager.queue = "\t" "EditMetadata " Info "\n" Queue
+A fact fearlessManager.queue = "\t" editMetadata(Info) "\n" Queue
 B action fearlessManager.queue= Queue
 C action try fearlessManager$editMetadata(Info) ends with error Error
 D action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact fearlessManager.queue = "\t" "Terminate " Base16 "\n" Queue
+A fact fearlessManager.queue = "\t" terminate(Base16) "\n" Queue
 B action fearlessManager.queue= Queue
 C fact fearlessManager.longLivedMessages = LongLivedMap (Base16->LongLivedMessage) LongLivedMap'
 D action fearlessManager.longLivedMessages= LongLivedMap LongLivedMap'
 E action fearlessManager answers "Applied\n"
 
 Story:
-A fact fearlessManager.queue = "\t" "Terminate " Base16 "\n" Queue
+A fact fearlessManager.queue = "\t" terminate(Base16) "\n" Queue
 B action fearlessManager.queue= Queue
 C fact Base16 not in dom(fearlessManager.longLivedMessages)
 D action fearlessManager answers "Refused\n" #messageErrorProjectIsNotBusy
 
 Story:
-A fact fearlessManager.queue = "\t" "DeleteCache Full(" ProjectName " " Base16 ")" "\n" Queue
+A fact fearlessManager.queue = "\t" deleteCache(full(ProjectName,Base16)) "\n" Queue
 B action fearlessManager.queue= Queue
 C action try fearlessManager$deleteCache(ProjectName,Base16) ends with done
 D action fearlessManager answers "Applied\n"
 
 Story:
-A fact fearlessManager.queue = "\t" "DeleteCache Full(" ProjectName " " Base16 ")" "\n" Queue
+A fact fearlessManager.queue = "\t" deleteCache(full(ProjectName,Base16)) "\n" Queue
 B action fearlessManager.queue= Queue
 C action try fearlessManager$deleteCache(ProjectName,Base16) ends with error Error
 D action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact fearlessManager.queue = "\t" "Openers " Base16 "\n" Queue
+A fact fearlessManager.queue = "\t" openers(Base16) "\n" Queue
 B action fearlessManager.queue= Queue
-C fact fearlessManager$openers(Base16) ends with value Opener1 .. Openern
-D action fearlessManager answers "Applied\n" Opener1 "\n" .. Openern "\n"
+C fact fearlessManager$openers(Base16) ends with value (Base161,Message1) .. (Base16n,Messagen)
+D action fearlessManager answers "Applied\n" Base161 " " Message1.typed "\n" .. Base16n " " Messagen.typed "\n"
 
 Story:
-A fact fearlessManager.queue = "\t" "Openers " Base16 "\n" Queue
+A fact fearlessManager.queue = "\t" openers(Base16) "\n" Queue
 B action fearlessManager.queue= Queue
 C fact fearlessManager$openers(Base16) ends with error Error
 D action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact fearlessManager.queue = "\tExtensions\n" Queue
+A fact fearlessManager.queue = "\t" extensions "\n" Queue
 B action fearlessManager.queue= Queue
 C fact fearlessManager$claimedExtensions ends with value OSExtension1 .. OSExtensionn
 D fact OSExtension'1 .. OSExtension'm = OSExtension1 .. OSExtensionn "fearless" "fapp000" .. "fapp999" "ffile000" .. "ffile999"
 E action propagate fearlessManager answers "Applied\n" OSExtension'1 " " fearlessManager$iconFile(OSExtension'1) "\n" .. OSExtension'm " " fearlessManager$iconFile(OSExtension'm) "\n"
 
 Story:
-A fact fearlessManager.queue = "\tExtensions\n" Queue
+A fact fearlessManager.queue = "\t" extensions "\n" Queue
 B action fearlessManager.queue= Queue
 C fact fearlessManager$claimedExtensions ends with error Error
 D action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact fearlessManager.queue = "\tRefreshCache\n" Queue
+A fact fearlessManager.queue = "\t" refreshCache "\n" Queue
 B fact fearlessManager.longLivedMessages = (Base160->_) .. (Base16n->_)
-C action fearlessManager.queue= "\t" "Terminate " Base160 "\n" .. "\t" "Terminate " Base16n "\n" "\tRefreshCache\n" Queue
+C action fearlessManager.queue= "\t" terminate(Base160) "\n" .. "\t" terminate(Base16n) "\n" "\t" refreshCache "\n" Queue
 
 Story:
-A fact fearlessManager.queue = "\tRefreshCache\n" Queue
+A fact fearlessManager.queue = "\t" refreshCache "\n" Queue
 B fact fearlessManager.longLivedMessages = {}
 C action fearlessManager.queue= Queue
 D action propagate fearlessManager.names= os$currentDesk().projectNames(fearlessManager.projectsInfo)
@@ -596,12 +597,12 @@ E action fearlessManager answers "Applied\n"
 //later: fearlessManager answers the names that fearlessManager now holds
 
 Story:
-A fact fearlessManager.queue = "\tQuit\n" Queue
+A fact fearlessManager.queue = "\t" quit "\n" Queue
 B fact fearlessManager.longLivedMessages = (Base160->_) .. (Base16n->_)
-C action fearlessManager.queue= "\t" "Terminate " Base160 "\n" .. "\t" "Terminate " Base16n "\n" "\tQuit\n" Queue
+C action fearlessManager.queue= "\t" terminate(Base160) "\n" .. "\t" terminate(Base16n) "\n" "\t" quit "\n" Queue
 
 Story:
-A fact fearlessManager.queue = "\tQuit\n" Queue
+A fact fearlessManager.queue = "\t" quit "\n" Queue
 B fact fearlessManager.longLivedMessages = {}
 C fact every story that starts with a LongLivedMessage added to fearlessManager.longLivedMessages has ended.
 D action fearlessManager renames "single_manager_at_" Port ".lock" to no_manager.lock
@@ -626,34 +627,34 @@ C action try fearlessManager$dispatch(LongLivedMessage) ends with error Error
 D action fearlessManager answers "Refused\n" Error
 
 Story:
-A fact (Base16->"Compile Full(" ProjectName " " Base16 ")") is added to fearlessManager.longLivedMessages.
+A fact (Base16->compile(full(ProjectName,Base16))) is added to fearlessManager.longLivedMessages.
 B fact the 'child process' of that compile, fearlessManager.projectsInfo.get(Base16)$compile, produces output.
-C action fearlessManager answers "Refused\n" followed by that output to "Compile Full(" ProjectName " " Base16 ")", as that output is produced
+C action fearlessManager answers "Refused\n" followed by that output to compile(full(ProjectName,Base16)), as that output is produced
 D fact Base16 not in dom(fearlessManager.longLivedMessages).
 E action propagate fearlessManager.projectsInfo.get(Base16)$fearless_out+= ("last_compile_result.txt"->"Refused\n" followed by that output)
 F action propagate fearlessManager$endMainsMounting(ProjectName)
-G action fearlessManager answers "Terminated\n" to "Compile Full(" ProjectName " " Base16 ")"
+G action fearlessManager answers "Terminated\n" to compile(full(ProjectName,Base16))
 
 Story:
-A fact (Base16->"Compile Full(" ProjectName " " Base16 ")") is added to fearlessManager.longLivedMessages.
+A fact (Base16->compile(full(ProjectName,Base16))) is added to fearlessManager.longLivedMessages.
 B fact the 'child process' of that compile, fearlessManager.projectsInfo.get(Base16)$compile, produces no output.
 C fact Base16 not in dom(fearlessManager.longLivedMessages).
-D action fearlessManager answers "Terminated\n" to "Compile Full(" ProjectName " " Base16 ")"
+D action fearlessManager answers "Terminated\n" to compile(full(ProjectName,Base16))
 E action propagate fearlessManager$chooseExtensions(os$currentDesk(),fearlessManager.projectsInfo.get(Base16))
 F action propagate fearlessManager$createShortcuts(fearlessManager.projectsInfo.get(Base16))
 G action propagate fearlessManager$startReconcile()
 
 Story:
-A fact (Base16->"Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile) is added to fearlessManager.longLivedMessages.
+A fact (Base16->run(full(ProjectName,Base16),TypeName,InputFile)) is added to fearlessManager.longLivedMessages.
 B fact fearlessManager.projectsInfo.get(Base16) = Project
 C fact the 'child process' of that run is Project$runMain(TypeName,fearlessManager.names.mountedPaths(Project.#mounts),InputFile)
-D action fearlessManager answers the output of that 'child process' to "Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile, as that output is produced
+D action fearlessManager answers the output of that 'child process' to run(full(ProjectName,Base16),TypeName,InputFile), as that output is produced
 E fact Base16 not in dom(fearlessManager.longLivedMessages).
-F action fearlessManager answers "Terminated\n" to "Run Full(" ProjectName " " Base16 ") " TypeName " " InputFile
+F action fearlessManager answers "Terminated\n" to run(full(ProjectName,Base16),TypeName,InputFile)
 
 Implementation notes:
 A Str is a Fearless string literal.
-Each Message of fearlessManager.queue and of fearlessManager.longLivedMessages keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns keeps the connection of the Message it comes from; a Terminate Message that fearlessManager adds to fearlessManager.queue keeps the connection of the LongLivedMessage that the Terminate Message ends; a "RefreshCache" that fearlessManager adds to fearlessManager.queue keeps the connection of the Message that fearlessManager refuses; fearlessManager answers a Message on that connection.
+Each Message of fearlessManager.queue and of fearlessManager.longLivedMessages keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns keeps the connection of the Message it comes from; a Terminate Message that fearlessManager adds to fearlessManager.queue keeps the connection of the LongLivedMessage that the Terminate Message ends; a refreshCache that fearlessManager adds to fearlessManager.queue keeps the connection of the Message that fearlessManager refuses; fearlessManager answers a Message on that connection.
 An implementation can find os$checkFolderTimeChangesAt(TaggedText) in any way that gives the right answer for the file system of TaggedText. An implementation could find it by doing it: note the modification time of a folder, wait until the clock of that file system is after that time, add a file to that folder, and read the modification time again.
 The 'manager path' is chosen by the implementation, and can differ between operating systems: each version of fearlessManager has its own managerFolder, and a copy of fearlessManager at another path has its own managerFolder.
 The lock of a LockFile can be any lock of the desk with two properties: the OS releases the lock when the process ends, however the process ends, and the lock follows the file when the file is renamed.
