@@ -11,13 +11,12 @@ An Error that is propagated out of a Story of managerGui is added at the end of 
 managerGui.metadata is a ProjectsInfo held in memory; managerGui.metadata starts as Infos.list().
 managerGui.names is a Names held in memory; managerGui.names starts as {}.
 managerGui.busy is a Set held in memory; managerGui.busy starts as {}.
-managerGui.follows is a Follows held in memory; managerGui.follows starts as {}.
+managerGui.followed is a Names held in memory; managerGui.followed starts as {}.
 managerGui.selected is a Selected held in memory; managerGui.selected starts as "none".
-managerGui.described is a Described held in memory; managerGui.described starts as ("none"->managerGui.noDescription).
+managerGui.description is a Description held in memory; managerGui.description starts as managerGui.noDescription.
 managerGui.outputs is an Outputs held in memory; managerGui.outputs starts as {}.
 managerGui.refused is an Errors held in memory; managerGui.refused starts empty.
 dom(Outputs) is the set of the keys of Outputs.
-dom(Follows) is the set of the keys of Follows.
 dom(Attenuator) is the set of the keys of Attenuator.
 //later: a way to register a fearless project, to make a new fearless project, and to download a fearless project
 //later: the icon of a fearless project on its tile
@@ -39,10 +38,8 @@ Tab ::= tab(Caption, Rows)
 Tabs ::= [Tab1 .. Tabn]
 Selected ::= TaggedText | "none"
 Description ::= description(Info, [TypeNames], [TypeNames'], [TypeNames''])
-Described ::= (Selected->Description)
 Output ::= (TaggedText->Caption)
 Outputs ::= Output1 .. Outputn
-Follows ::= (TaggedText1->Message1) .. (TaggedTextn->Messagen)
 Errors ::= Error1 .. Errorn
 #managerGuiErrorNoAnswer in Error
 
@@ -57,21 +54,16 @@ button(Caption, Click): a button with the text Caption.typed.
 menu(Caption, Buttons): a button with the text Caption.typed; a click on that button opens a menu that shows Buttons.
 row(Caption, Buttons): the text Caption.typed, then Buttons.
 tab(Caption, Rows): a tab with the title Caption.typed. One tab is open at a time, and the open tab shows its Rows.
-The first tab is open after a click on a tile. A click on the title of a tab opens that tab. No other change of what the window shows changes the open tab.
+The open tab is the tab whose title the person clicked last after the last click on a tile; with no such click, the first tab.
 The tile button(_, select(TaggedText)) is shown as selected while managerGui.selected = TaggedText.
 
 Invariant:
 at every moment with managerGui.refused = Error Errors, the window shows only Error and the button "Close".
-at every moment with managerGui.refused empty, the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.described.of(managerGui.selected),managerGui.outputs).
+at every moment with managerGui.refused empty, the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
 
 Notation: managerGui.noDescription ≝ description(Infos.msg(#"unknown"), [], [], [])
 
-Notation: (Selected->Description).of(Selected) ≝ Description
-
-Notation: (Selected->Description).of(Selected') ≝ managerGui.noDescription where:
-- Selected != Selected'
-
-Notation: managerGui.topButtons ≝ [button(#"Refresh", refresh) button(#"Quit Fearless", "Quit")]
+Notation: managerGui.topButtons ≝ [button(#"Refresh", "refresh") button(#"Quit Fearless", "Quit")]
 
 Notation: Project.target(Names) ≝ "Name(" ProjectName ")" where:
 - Project.#"path" = Infos.msg(TaggedText)
@@ -125,7 +117,8 @@ Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Compile", "Comp
 
 Notation: Project.mainButton(Names,Set,Description) ≝ menu(#"Run", [Target.run(TypeName0) .. Target.run(TypeNamen)]) where:
 - Project.busyMark(Set) = #""
-- Description = description(Infos.msg(#"upToDate"), [TypeName0 .. TypeNamen], _, _)
+- Description = description(Infos.msg(#"upToDate"), [TypeNames], _, _)
+- TypeName0 .. TypeNamen are each TypeName in {TypeNames}, ordered by TypeName.typed
 - Project.#"kind" = Infos.msg(#"code")
 - Project.target(Names) = Target
 
@@ -164,7 +157,7 @@ Notation: Target.attenuatorRow(Attenuator,Description,TypeName) ≝ row(TypeName
 - Attenuator.listed(TypeName) = TypeName1 .. TypeNamen
 - for each i in 1..n: Buttoni = button(#"Remove " TypeNamei, Target.attenuate(TypeName,[(TypeName1 .. TypeNamen).filter(TypeName'->TypeName' != TypeNamei)]))
 - Description = description(_, _, [TypeNames], _)
-- TypeNames.filter(TypeName'->TypeName' not in {TypeName1 .. TypeNamen}) = TypeName'1 .. TypeName'm
+- TypeName'1 .. TypeName'm are each TypeName' in {TypeNames} and not in {TypeName1 .. TypeNamen}, ordered by TypeName'.typed
 - for each i in 1..m: Button'i = button(#"Add " TypeName'i, Target.attenuate(TypeName,[TypeName1 .. TypeNamen TypeName'i]))
 
 Notation: ProjectsInfo.dataRows(Names,Target,Mount,Description) ≝ [ProjectsInfo.dataRow(Names,Target,Mount,TypeName1) .. ProjectsInfo.dataRow(Names,Target,Mount,TypeNamen)] where:
@@ -207,40 +200,48 @@ C error #managerGuiErrorNoAnswer
 Define managerGui$refresh():
 A action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
 B action propagate managerGui$ask("Names") ends with value Infos.map(#"busy", Names.info, #"available", Names'.info) serialized
-C action managerGui.metadata= ProjectsInfo
-D action managerGui.names= Names Names'
-E action managerGui.busy= dom(Names)
-F action propagate managerGui$describe()
+C action propagate managerGui$describe(Names Names',managerGui.selected) ends with value Description
+D action managerGui.metadata= ProjectsInfo
+E action managerGui.names= Names Names'
+F action managerGui.busy= dom(Names)
+G action managerGui.description= Description
 
-Define managerGui$describe():
-A fact managerGui.selected not in dom(managerGui.names)
+Define managerGui$describe(Names,Selected):
+A fact Selected not in dom(Names)
+B action return managerGui.noDescription
 
-Define managerGui$describe():
-A fact (managerGui.selected->ProjectName) in managerGui.names
+Define managerGui$describe(Names,TaggedText):
+A fact (TaggedText->ProjectName) in Names
 B action propagate managerGui$ask("Packages Name(" ProjectName ")") ends with value Info serialized
 C fact Info.#"upToDate" = Infos.list(Infos.msg(PackageName1) .. Infos.msg(PackageNamen)), and PackageName0 = #"base"
-D action propagate managerGui$ask("PackageInfo Name(" ProjectName ") " PackageName0) .. managerGui$ask("PackageInfo Name(" ProjectName ") " PackageNamen) ends with value Content0 .. Contentn
+D action propagate managerGui$ask("PackageInfo Name(" ProjectName ") " PackageName0) ends with value Content0 .. managerGui$ask("PackageInfo Name(" ProjectName ") " PackageNamen) ends with value Contentn
 E action propagate frontend$mains(Content0 .. Contentn) ends with value TypeNames
 F action propagate frontend$attenuators(Content0 .. Contentn) ends with value TypeNames'
 G action propagate frontend$dataTypes(Content0 .. Contentn) ends with value TypeNames''
-H action managerGui.described= (managerGui.selected->description(Info.#"state", [TypeNames], [TypeNames'], [TypeNames'']))
+H action return description(Info.#"state", [TypeNames], [TypeNames'], [TypeNames''])
 
 Story:
-A event managerGui starts.
+A event managerGui starts, or the answer of "Changes" ends.
 B action managerGui sends "Changes"
 C action propagate managerGui$refresh()
 
 Story:
 A fact (TaggedText->ProjectName) in managerGui.names
-B fact TaggedText not in dom(managerGui.follows)
-C action managerGui.follows+= (TaggedText->"Follow Name(" ProjectName ")")
+B fact (TaggedText->_) not in managerGui.followed, and (_->ProjectName) not in managerGui.followed
+C action managerGui.followed+= (TaggedText->ProjectName)
 D action managerGui sends "Follow Name(" ProjectName ")"
 
 Story:
-A fact (TaggedText->Message) in managerGui.follows
-B fact TaggedText not in dom(managerGui.names)
-C action managerGui ends the fearlessMessage that managerGui started for Message
-D action managerGui.follows-= (TaggedText->Message)
+A fact (TaggedText->ProjectName) in managerGui.followed
+B fact (TaggedText->ProjectName) not in managerGui.names
+C action managerGui ends the fearlessMessage that managerGui started for "Follow Name(" ProjectName ")"
+D action managerGui.followed-= (TaggedText->ProjectName)
+
+Story:
+A event the answer of "Follow Name(" ProjectName ")" ends.
+B fact (TaggedText->ProjectName) in managerGui.followed
+C action managerGui.followed-= (TaggedText->ProjectName)
+D action propagate managerGui$refresh()
 
 Story:
 A event the person clicks a button that the window shows for button(_, Message).
@@ -256,10 +257,12 @@ D action propagate managerGui$refresh()
 Story:
 A event the person clicks a button that the window shows for button(_, select(TaggedText)).
 B action managerGui.selected= TaggedText
-C action propagate managerGui$describe()
+C action managerGui.description= managerGui.noDescription
+D action propagate managerGui$describe(managerGui.names,TaggedText) ends with value Description
+E action managerGui.description= Description
 
 Story:
-A event the person clicks a button that the window shows for button(_, refresh).
+A event the person clicks a button that the window shows for button(_, "refresh").
 B action propagate managerGui$refresh()
 
 Story:
@@ -277,25 +280,22 @@ B action managerGui ends each fearlessMessage that managerGui started and that h
 C action managerGui ends
 
 Story:
-A event the answer of "Changes", or of a Message of managerGui.follows, starts with word("Refused\n") Error.
+A event the answer of "Changes" or of "Follow Name(" _ ")" starts with word("Refused\n") Error.
 B action managerGui.refused= managerGui.refused Error
 
 Story:
-A event word("Changed\n") arrives in the answer of "Changes".
+A event a word(_) arrives in the answer of "Changes" or of "Follow Name(" _ ")", after the word("Applied\n") of that answer.
 B action propagate managerGui$refresh()
 
 Story:
-A event a word(TypedStr), or a text that is TypedStr escaped, arrives in the answer of Message, after the word("Applied\n") of that answer.
-B fact (TaggedText->Message) in managerGui.follows
+A event a word(TypedStr), or a text that is TypedStr escaped, arrives in the answer of "Follow Name(" ProjectName ")", after the word("Applied\n") of that answer.
+B fact (TaggedText->ProjectName) in managerGui.followed
 C fact Str.typed = TypedStr
 D action managerGui.outputs+= (TaggedText->managerGui.outputs.caption(TaggedText) Str)
 
-Story:
-A event a word(TypedStr) arrives in the answer of Message, after the word("Applied\n") of that answer.
-B fact (_->Message) in managerGui.follows
-C action propagate managerGui$refresh()
-
 Implementation notes:
-"Metadata" and "Names" give the path of a fearless project as a TaggedText, and only fearlessManager can turn a TaggedText into a Base16. So "EditMetadata " is the only Message with which managerGui can name a fearless project that has no name.
+"Metadata" and "Names" give the path of a fearless project as a TaggedText, and only fearlessManager can turn a TaggedText into a Base16. So "EditMetadata " is the only Message with which managerGui can name a fearless project that has no name. That "EditMetadata " holds every fearless project of managerGui.metadata but one, so it also undoes a change of the metadata that managerGui has not read yet.
+The window shows a button also when fearlessManager refuses the Message of that button, as for "Forget " and a busy fearless project: the person then reads the Error.
+The fearless project "manager_gui" is busy while managerGui runs, since managerGui is a main of that fearless project. fearlessManager ends managerGui while handling a "Quit", before the answer of that "Quit" ends.
 With the gui of the fearless standard library, an implementation could show Tabs with a Sections that has tabs, menu(Caption, Buttons) with a Menu, and a Caption of many lines with a TextArea that the person can not edit.
 The answer of "Changes" and the answer of each "Follow " stay open. With the fearless standard library, the capability for fearlessManager could give such an answer as a cursor, in the way the input files of a main are given: a position of that cursor is empty until something arrives at that position.
