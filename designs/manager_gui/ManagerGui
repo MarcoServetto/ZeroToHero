@@ -20,6 +20,7 @@ managerGui.selected is a Selected held in memory; managerGui.selected starts as 
 managerGui.description is a Description held in memory; managerGui.description starts as managerGui.noDescription.
 managerGui.outputs is an Outputs held in memory; managerGui.outputs starts as {}.
 managerGui.refused is an Errors held in memory; managerGui.refused starts empty.
+managerGui.asked is an Asked held in memory; managerGui.asked starts as "none".
 dom(Outputs) is the set of the keys of Outputs.
 dom(Attenuator) is the set of the keys of Attenuator.
 //later: a way to register a fearless project, to make a new fearless project, and to download a fearless project
@@ -28,14 +29,16 @@ dom(Attenuator) is the set of the keys of Attenuator.
 //later: the tests, the logs and the extensions of a fearless project
 //later: managerGui keeps running when fearlessManager handles "RefreshCache"
 //later: what a person sees after opening the shortcut file of managerGui while managerGui runs
-//later: the text that the window shows for a path, and for the word that fearlessManager writes at the start of a Compile or of a Run
+//later: the text that the window shows for a path
 
 Grammar:
 Screen ::= screen(Buttons, Buttons') | screen(Buttons, Buttons', Row, Tabs)
 Buttons ::= [Button1 .. Buttonn]
 Button ::= button(Caption, Click) | menu(Caption, Buttons)
 Caption ::= Str0 .. Strn
-Click ::= Message | select(TaggedText) | clear(TaggedText) | "refresh"
+Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | "refresh" | "back"
+Ask ::= ask(Caption, Message)
+Asked ::= Ask | "none"
 Row ::= row(Caption, Buttons)
 Rows ::= [Row1 .. Rown]
 Tab ::= tab(Caption, Rows)
@@ -45,7 +48,6 @@ Description ::= description(Info, [TypeNames], [TypeNames'], [TypeNames''])
 Output ::= (TaggedText->Caption)
 Outputs ::= Output1 .. Outputn
 Errors ::= Error1 .. Errorn
-#managerGuiErrorNoAnswer in Error
 
 Well formedness:
 in Outputs: if Outputs = (TaggedText1->_) .. (TaggedTextn->_), then TaggedText1 .. TaggedTextn are disjoint
@@ -69,11 +71,14 @@ That "EditMetadata " holds every fearless project of managerGui.metadata but one
 
 Invariant:
 at every moment with managerGui.refused = Error Errors, the window shows only Error and the button "Close".
-at every moment with managerGui.refused empty, the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
+at every moment with managerGui.refused empty and managerGui.asked = ask(Caption, Message), the window shows only row(Caption, [button(#"Yes", Message) button(#"No", "back")]).
+at every moment with managerGui.refused empty and managerGui.asked = "none", the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
 
 Notation: managerGui.noDescription ≝ description(Infos.msg(#"unknown"), [], [], [])
 
-Notation: managerGui.topButtons ≝ [button(#"Refresh", "refresh") button(#"Quit Fearless", "Quit")]
+Notation: managerGui.topButtons ≝ [button(#"Refresh", "refresh") button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit"))]
+
+Notation: managerGui.forget(Message) ≝ button(#"Forget", ask(#"Forget this fearless project? This window has no way to register a fearless project.", Message))
 
 Notation: Project.target(Names) ≝ "Name(" ProjectName ")" where:
 - Project.#"path" = Infos.msg(TaggedText)
@@ -110,12 +115,13 @@ Notation: ProjectsInfo.tiles(Names,Set) ≝ [button(Caption1, select(TaggedText1
 - Project1 .. Projectn are each Project in ProjectsInfo, ordered by Project.caption(Names,Set).typed
 - for each i in 1..n: Projecti.#"path" = Infos.msg(TaggedTexti), and Projecti.caption(Names,Set) = Captioni
 
-Notation: Project.header(ProjectsInfo,Names,Set,Description) ≝ row(Project.caption(Names,Set), [button(#"Forget", "EditMetadata " ProjectsInfo[-=Project])]) where:
+Notation: Project.header(ProjectsInfo,Names,Set,Description) ≝ row(Project.caption(Names,Set), [managerGui.forget("EditMetadata " ProjectsInfo[-=Project])]) where:
 - not(Project.target(Names) = _Target)
 
-Notation: Project.header(ProjectsInfo,Names,Set,Description) ≝ row(Project.caption(Names,Set) #", " Str, [Project.mainButton(Names,Set,Description)]) where:
+Notation: Project.header(ProjectsInfo,Names,Set,Description) ≝ row(Project.caption(Names,Set) #", " Str', [Project.mainButton(Names,Set,Description)]) where:
 - Project.target(Names) = _Target
 - Description = description(Infos.msg(Str), _, _, _)
+- (Str->Str') in (#"upToDate"->#"up to date") (#"notCompiled"->#"not compiled") (#"changed"->#"changed since the last compile") (#"compileNotEnded"->#"last compile not ended") (#"notAccepted"->#"last compile refused") (#"kindChanged"->#"kind changed since the last compile") (#"unknown"->#"unknown")
 
 Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Terminate", "Terminate " Project.target(Names)) where:
 - Project.busyMark(Set) = #", busy"
@@ -163,7 +169,8 @@ Notation: Target.attenuatorRows(Attenuator,Description) ≝ [Target.attenuatorRo
 - Description = description(_, [TypeNames], _, _)
 - TypeName1 .. TypeNamen are each TypeName in {TypeNames} or in dom(Attenuator), ordered by TypeName.typed
 
-Notation: Target.attenuatorRow(Attenuator,Description,TypeName) ≝ row(TypeName, [Button1 .. Buttonn Button'1 .. Button'm]) where:
+Notation: Target.attenuatorRow(Attenuator,Description,TypeName) ≝ row(TypeName #":" #" " TypeName''1 .. #" " TypeName''k, [Button1 .. Buttonn Button'1 .. Button'm]) where:
+- Attenuator.attenuatorsOfMain(TypeName) = TypeName''1 .. TypeName''k
 - Attenuator.listed(TypeName) = TypeName1 .. TypeNamen
 - for each i in 1..n: Buttoni = button(#"Remove " TypeNamei, Target.attenuate(TypeName,[(TypeName1 .. TypeNamen).filter(TypeName'->TypeName' != TypeNamei)]))
 - Description = description(_, _, [TypeNames], _)
@@ -184,11 +191,23 @@ Notation: ProjectsInfo.mounts(Names,Target,TypeName) ≝ Button1 .. Buttonn wher
 - ProjectName1 .. ProjectNamen are each ProjectName where Project in ProjectsInfo, Project.#"kind" = Infos.msg(#"data") and Project.target(Names) = "Name(" ProjectName ")", ordered by ProjectName.typed
 - for each i in 1..n: Buttoni = button(#"Mount " ProjectNamei, "Mount " Target " " TypeName " Name(" ProjectNamei ")")
 
-Notation: Target.projectRows(Project) ≝ [row(TaggedText, [button(#"Forget", "Forget " Target) button(#"Delete cache", "DeleteCache " Target)]) row(#"Kind: " Kind, [Target.kind(#"idle") Target.kind(#"code") Target.kind(#"data")])] where:
+Notation: Target.projectRows(Project) ≝ [row(TaggedText, [managerGui.forget("Forget " Target) button(#"Delete cache", "DeleteCache " Target)]) row(#"Kind: " Kind, [Target.kind(#"idle") Target.kind(#"code") Target.kind(#"data")])] where:
 - Project.#"path" = Infos.msg(TaggedText)
 - Project.#"kind" = Infos.msg(Kind)
 
 Notation: Target.kind(Kind) ≝ button(Kind, "Kind " Target " " Kind)
+
+Signature: managerGui.line(TypedStr) ≝ TypedStr'//the text that the Output shows for word(TypedStr)
+
+Notation: managerGui.line(LongLivedMessage.typed "\n") ≝ "[run " TypeName.typed "]\n" where:
+- LongLivedMessage = "Run Full(" _ " " _ ") " TypeName " " _
+
+Notation: managerGui.line(LongLivedMessage.typed "\n") ≝ "[compile]\n" where:
+- LongLivedMessage = "Compile Full(" _ " " _ ")"
+
+Notation: managerGui.line("Refused\n") ≝ "[compile refused]\n"
+
+Notation: managerGui.line("Terminated\n") ≝ "[ended]\n"
 
 Signature: managerGui$ask(Message) ends with value TypedStr//sends Message and waits until the answer ends; TypedStr is the text of that answer after word("Applied\n")
 
@@ -204,8 +223,8 @@ C error Error
 
 Define managerGui$ask(Message):
 A action managerGui sends Message
-B fact the answer of Message ends, and that answer does not start with a word(TypedStr).
-C error #managerGuiErrorNoAnswer
+B fact the fearlessMessage that managerGui started for Message prints Error on its standard error, and ends.
+C error Error
 
 Define managerGui$refresh():
 A action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
@@ -252,15 +271,25 @@ B fact (TaggedText->ProjectName) in managerGui.followed
 C action managerGui.followed-= (TaggedText->ProjectName)
 
 Story:
-A event the person clicks a button that the window shows for button(_, Message).
-B action try managerGui$ask(Message) ends with value _
-C action propagate managerGui$refresh()
+A event the person clicks a button that the window shows for button(_, Ask).
+B action managerGui.asked= Ask
+
+Story:
+A event the person clicks a button that the window shows for button(_, "back").
+B action managerGui.asked= "none"
 
 Story:
 A event the person clicks a button that the window shows for button(_, Message).
-B action try managerGui$ask(Message) ends with error Error
-C action managerGui.refused= managerGui.refused Error
+B action managerGui.asked= "none"
+C action try managerGui$ask(Message) ends with value _
 D action propagate managerGui$refresh()
+
+Story:
+A event the person clicks a button that the window shows for button(_, Message).
+B action managerGui.asked= "none"
+C action try managerGui$ask(Message) ends with error Error
+D action managerGui.refused= managerGui.refused Error
+E action propagate managerGui$refresh()
 
 Story:
 A event the person clicks a button that the window shows for button(_, select(TaggedText)).
@@ -288,7 +317,7 @@ B action managerGui ends each fearlessMessage that managerGui started and that h
 C action managerGui ends
 
 Story:
-A event the answer of "Changes" or of "Follow Name(" _ ")" starts with word("Refused\n") Error.
+A event the answer of "Changes" or of "Follow Name(" _ ")" starts with word("Refused\n") Error, or the fearlessMessage that managerGui started for that Message prints Error on its standard error.
 B action managerGui.refused= managerGui.refused Error
 
 Story:
@@ -296,11 +325,18 @@ A event a word(_) arrives in the answer of "Changes" or of "Follow Name(" _ ")".
 B action propagate managerGui$refresh()
 
 Story:
-A event a word(TypedStr), or a text that is TypedStr escaped, arrives in the answer of "Follow Name(" ProjectName ")", after the word("Applied\n") of that answer.
+A event a word(TypedStr) arrives in the answer of "Follow Name(" ProjectName ")", after the word("Applied\n") of that answer.
+B fact (TaggedText->ProjectName) in managerGui.followed
+C fact Str.typed = managerGui.line(TypedStr)
+D action managerGui.outputs+= (TaggedText->managerGui.outputs.caption(TaggedText) Str)
+
+Story:
+A event a text that is TypedStr escaped arrives in the answer of "Follow Name(" ProjectName ")", after the word("Applied\n") of that answer.
 B fact (TaggedText->ProjectName) in managerGui.followed
 C fact Str.typed = TypedStr
 D action managerGui.outputs+= (TaggedText->managerGui.outputs.caption(TaggedText) Str)
 
 Implementation notes:
+The Messages of managerGui$refresh change nothing in fearlessManager, so an implementation could run managerGui$refresh once for several events that wait.
 With the gui of the fearless standard library, an implementation could show Tabs with a Sections that has tabs, menu(Caption, Buttons) with a Menu, and a Caption of many lines with a TextArea that the person can not edit.
 The answer of "Changes" and the answer of each "Follow " stay open. With the fearless standard library, the capability for fearlessManager could give such an answer as a cursor, in the way the input files of a main are given: a position of that cursor is empty until something arrives at that position.
