@@ -9,6 +9,11 @@ The accepted icons are sorted by kind, one folder per kind:
 - actions: things a user does, such as save, undo or play;
 - network: connections and communication;
 - symbols: signs of state, such as ok, warning or lock;
+- nature: weather, plants and animals;
+- objects: everyday things, such as a key, a lantern or a compass;
+- places: buildings and other places people make;
+- transport: vehicles;
+- science: the instruments and pictures of science and learning;
 - games: games and the things of games.
 A folder that grows past about 300 icons is split into narrower folders.
 discarded_options holds designs worth keeping that are not accepted: other designs of the Fearless pair, and icons that an accepted icon replaced or outshone.
@@ -35,6 +40,9 @@ Agents judge an icon by eye, not by a checklist.
 An inspiration is a seed for variety.
 A computer icon gets a detail level, a computer thing and a state.
 A game icon gets a detail level, a game trope, a game kind, a look and a theme.
+A subject icon gets a detail level, a subject and a mood.
+The subjects fill the gaps of the family: kinds of icon that are common in free icon sets and missing here.
+A subject icon invites several uses: a lighthouse can stand for a notification centre, a guide or a game about ships.
 The finished icon does not need to show its inspiration.
 inspirations.txt has one line for every icon an agent was ever asked to draw, so that no inspiration is given twice.
 An icon does not reproduce the characters, logo or distinctive look of an existing game.
