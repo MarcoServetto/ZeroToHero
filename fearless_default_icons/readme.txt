@@ -1,11 +1,23 @@
 Default icons for Fearless
 
-icons/ holds the accepted icons, one SVG file per icon.
-icons/fearless.svg is the icon of Fearless and icons/conflict.svg is its companion.
-The two bars of the F in fearless.svg have the same length: they stand for object oriented and functional programming as peers.
-The conflict icon says "Fearless" together with unknown, broken link and unclear destination.
-fearless_variants/ holds eight designs of that pair, each a different reading of "professional"; icons/ holds design v6.
-all_icons.png shows every icon of icons/ at 96 pixels.
+Every icon is one SVG file.
+The accepted icons are sorted by kind, one folder per kind:
+- fearless_icons: the icon of Fearless (fearless.svg) and its companion (conflict.svg);
+- applications: programs;
+- devices: hardware and other physical things;
+- files: data, documents and the places that hold them;
+- actions: things a user does, such as save, undo or play;
+- network: connections and communication;
+- symbols: signs of state, such as ok, warning or lock;
+- games: games and the things of games.
+A folder that grows past about 300 icons is split into narrower folders.
+discarded_options holds designs worth keeping that are not accepted: other designs of the Fearless pair, and icons that an accepted icon replaced or outshone.
+all_icons.png shows every accepted icon at 96 pixels, folder by folder.
+
+The Fearless icon
+The two bars of the F have the same length: they stand for object oriented and functional programming as peers.
+The F leans forward on a tile that is blue on the left and orange on the right.
+The conflict icon is the same tile cracked along its seam: it says "Fearless" together with unknown, broken link and unclear destination.
 
 File format
 Every icon is a 48x48 SVG file: width="48" height="48" viewBox="0 0 48 48".
@@ -31,7 +43,7 @@ Tools
 tools/Preview.java draws one icon at 256 pixels on white and on dark, and at 64, 48, 32 and 24 pixels.
 tools/RenderSheet.java draws the icons listed in a text file, one path per line, as one sheet; an empty line leaves a gap.
 Both run from this folder:
-  java -ea -cp <jars> tools/Preview.java icons/fearless.svg preview.png
+  java -ea -cp <jars> tools/Preview.java fearless_icons/fearless.svg preview.png
   java -ea -cp <jars> tools/RenderSheet.java list.txt sheet.png 96 14
 <jars> is the class path of three jars of Coordinator/externalJars: skija-shared, the skija jar of the current platform, and types.
 The last two arguments of RenderSheet are the cell size in pixels and the number of columns.
