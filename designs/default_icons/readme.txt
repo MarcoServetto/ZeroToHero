@@ -1,0 +1,37 @@
+Default icons for Fearless
+
+icons/ holds the accepted icons, one SVG file per icon.
+icons/fearless.svg is the icon of Fearless and icons/conflict.svg is its companion.
+The two bars of the F in fearless.svg have the same length: they stand for object oriented and functional programming as peers.
+The conflict icon says "Fearless" together with unknown, broken link and unclear destination.
+fearless_variants/ holds eight designs of that pair, each a different reading of "professional"; icons/ holds design v6.
+all_icons.png shows every icon of icons/ at 96 pixels.
+
+File format
+Every icon is a 48x48 SVG file: width="48" height="48" viewBox="0 0 48 48".
+An icon draws the same in any SVG program: it has no filters, no style sheets, no <text> and no external references.
+An oval is a <path> arc, because some renderers draw an <ellipse> filled with a gradient as solid black.
+The standard library is meant to ship these SVG files and to make a PNG file from an icon when a program needs one.
+
+Making new icons
+Two agents make an icon.
+The first agent gets an inspiration and draws the icon.
+The second agent does not get the inspiration: it looks at the drawing and makes it nicer with restraint.
+It compares its version with the first one, and keeps the first one unless its own is clearly nicer.
+A simple icon is a fine outcome; an agent asked to improve an icon tends to add detail that makes it worse.
+Agents judge an icon by eye, not by a checklist.
+An inspiration is a seed for variety.
+A computer icon gets a detail level, a computer thing and a state.
+A game icon gets a detail level, a game trope, a game kind, a look and a theme.
+The finished icon does not need to show its inspiration.
+inspirations.txt has one line for every icon an agent was ever asked to draw, so that no inspiration is given twice.
+An icon does not reproduce the characters, logo or distinctive look of an existing game.
+
+Tools
+tools/Preview.java draws one icon at 256 pixels on white and on dark, and at 64, 48, 32 and 24 pixels.
+tools/RenderSheet.java draws the icons listed in a text file, one path per line, as one sheet; an empty line leaves a gap.
+Both run from this folder:
+  java -ea -cp <jars> tools/Preview.java icons/fearless.svg preview.png
+  java -ea -cp <jars> tools/RenderSheet.java list.txt sheet.png 96 14
+<jars> is the class path of three jars of Coordinator/externalJars: skija-shared, the skija jar of the current platform, and types.
+The last two arguments of RenderSheet are the cell size in pixels and the number of columns.
