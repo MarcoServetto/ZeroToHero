@@ -151,6 +151,7 @@ void storyLines(Path p, List<Line> lines){
     if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"fact\", \"if\" or \"error\", then a space and any text; \"action\" can be followed by \" try\" or \" propagate\".".formatted(l.text())); continue; }
     if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \", then any text.".formatted(l.text())); }
     if (l.text().startsWith(label + "action propagate[") && !propagateErrorRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" starts with \"action propagate[\", so it goes on with an Error (an atom or a metavariable), \"]\", a space and a condition.".formatted(l.text())); }
+    if (l.text().startsWith(label + "after ") && (i == 0 || !lines.get(i - 1).text().startsWith((char)('A' + i - 1) + " action "))){ error(p, l.number(), "\"%s\" has the keyword \"after\", so the line directly before it has the keyword \"action\", \"action try\" or \"action propagate\": an \"after\" line states the side effects of the action directly before.".formatted(l.text())); }
     if (l.text().startsWith(label + "error ") && i + 1 < lines.size()){ error(p, l.number(), "\"%s\" has the keyword \"error\" and is not the last line of its section: an \"error\" line ends the call.".formatted(l.text())); }
   }
 }
