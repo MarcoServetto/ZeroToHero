@@ -87,10 +87,12 @@ void section(Path p, List<List<Line>> sections, int i){
     case "Grammar:" -> rest.forEach(l -> grammarLine(p, l));
     case "Well formedness:" -> wellFormedness(p, head, rest, i == 0 ? List.of() : sections.get(i - 1));
     case "Story:" -> storyLines(p, rest);
+    case "Accept Story:" -> acceptStory(p, sections, i, rest);
+    case String s when s.matches("Aim Story \\(.+\\):") -> aimStory(p, sections, i, rest);
     case String s when s.matches("Define .*:") -> storyLines(p, rest);
     case String s when s.matches("Notation(\\[" + nonterminal + "\\])?: .*") -> notation(p, head, rest);
     case String s when s.startsWith("Signature: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the signature line \"%s\": a Signature section is one line \"Signature: \" followed by any text; one empty line separates a Signature section from the next section.".formatted(l.text(), head.text())));
-    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Define \" followed by any text and \":\", \"Invariant:\", \"Axiom:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \" or \"Signature: \" followed by any text.".formatted(head.text()));
+    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\", \"Axiom:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \" or \"Signature: \" followed by any text.".formatted(head.text()));
   }
 }
 void equalities(Path p, Line l, boolean defined, boolean adds){
@@ -141,6 +143,17 @@ void notation(Path p, Line head, List<Line> rest){
     if (where && l.text().startsWith("- ")){ continue; }
     error(p, l.number(), "\"%s\" comes after the notation line \"%s\": a Notation section is one line \"Notation: \" followed by any text, then, only when that line ends with \" where:\", one or more lines \"- \" followed by any text; one empty line separates two Notation sections.".formatted(l.text(), head.text()));
   }
+}
+String head(List<Line> section){ return section.getFirst().text().replaceFirst(" *$", ""); }
+void aimStory(Path p, List<List<Line>> sections, int i, List<Line> rest){
+  var rejected= (int)rest.stream().takeWhile(l -> l.text().matches("Rejected because .+: .+")).count();
+  storyLines(p, rest.subList(rejected, rest.size()));
+  if (i + 1 == sections.size() || !head(sections.get(i + 1)).equals("Accept Story:")){ error(p, sections.get(i).getFirst().number(), "the Aim Story \"%s\" is not directly followed by an Accept Story: an Aim Story is followed by one or more Accept Stories.".formatted(head(sections.get(i)))); }
+}
+void acceptStory(Path p, List<List<Line>> sections, int i, List<Line> rest){
+  storyLines(p, rest);
+  var before= i == 0 ? "" : head(sections.get(i - 1));
+  if (!before.equals("Accept Story:") && !before.matches("Aim Story \\(.+\\):")){ error(p, sections.get(i).getFirst().number(), "this Accept Story comes directly after %s: an Accept Story comes directly after an Aim Story or after another Accept Story.".formatted(i == 0 ? "the start of the document" : "\"" + before + "\"")); }
 }
 void storyLines(Path p, List<Line> lines){
   for (int i= 0; i < lines.size(); i++){
