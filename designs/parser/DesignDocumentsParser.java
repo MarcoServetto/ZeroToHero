@@ -83,7 +83,8 @@ void section(Path p, List<List<Line>> sections, int i){
   boolean adds= head.text().matches("(Notation|Signature).*");
   if (!head.text().matches("Text: *")){ sections.get(i).forEach(l -> equalities(p, l, l == head ? adds : equality, l == head && adds && !equality)); }
   switch (head.text().replaceFirst(" *$", "")){
-    case "Text:", "Invariant:", "Axiom:" -> {}
+    case "Text:", "Invariant:" -> {}
+    case String s when s.startsWith("Axiom: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the axiom line \"%s\": an Axiom section is one line \"Axiom: \" followed by any text; one empty line separates an Axiom section from the next section.".formatted(l.text(), head.text())));
     case "Implementation notes:" -> { if (i + 1 < sections.size()){ error(p, head.number(), "the \"Implementation notes:\" section is not the last section of its document."); } }
     case "Grammar:" -> rest.forEach(l -> grammarLine(p, l));
     case "Well formedness:" -> wellFormedness(p, head, rest, i == 0 ? List.of() : sections.get(i - 1));
@@ -94,7 +95,7 @@ void section(Path p, List<List<Line>> sections, int i){
     case String s when s.matches("Notation(\\[" + nonterminal + "\\])?: .*") -> notation(p, head, rest);
     case String s when s.startsWith("Terminology: ") -> terminology(p, head, rest);
     case String s when s.startsWith("Signature: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the signature line \"%s\": a Signature section is one line \"Signature: \" followed by any text; one empty line separates a Signature section from the next section.".formatted(l.text(), head.text())));
-    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\", \"Axiom:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \", \"Signature: \" or \"Terminology: \" followed by any text.".formatted(head.text()));
+    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \", \"Signature: \", \"Terminology: \" or \"Axiom: \" followed by any text.".formatted(head.text()));
   }
 }
 void equalities(Path p, Line l, boolean defined, boolean adds){
