@@ -117,7 +117,6 @@ void terminology(Path p, Line head, List<Line> rest){
   rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the terminology line \"%s\": a Terminology section is one line \"Terminology: \", a term, \": \" and the meaning of the term; one empty line separates a Terminology section from the next section.".formatted(l.text(), head.text())));
   if (colon <= 0 || colon + 2 == text.length()){ error(p, head.number(), "\"%s\" has no term followed by \": \" and a meaning: a Terminology section is \"Terminology: \", a term, \": \" and the meaning of the term.".formatted(head.text())); return; }
   var term= text.substring(0, colon);
-  Arrays.stream(term.split(" ")).filter(w -> w.matches(nonterminalStart + ".*")).forEach(w -> error(p, head.number(), "the term \"%s\" has the word \"%s\", that starts as a Nonterminal: in a StoryLine that word would be a metavariable, so the words of a term start with no NonterminalStart.".formatted(term, w)));
   var first= terms.putIfAbsent(term, p + ":" + head.number());
   if (first != null){ error(p, head.number(), "the term \"%s\" is defined again: %s defines it first.".formatted(term, first)); }
 }
