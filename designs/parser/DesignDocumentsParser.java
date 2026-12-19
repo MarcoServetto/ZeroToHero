@@ -14,6 +14,7 @@ final Pattern propagateErrorRegex= Pattern.compile(". action propagate\\[(#[A-Za
 final Map<String, String> defined= new HashMap<>();
 final Map<String, String> withAtoms= new HashMap<>();
 final Map<String, String> atoms= new HashMap<>();
+final Map<String, String> terms= new HashMap<>();
 boolean failed= false;
 
 void main(String[] args) throws IOException{
@@ -91,8 +92,9 @@ void section(Path p, List<List<Line>> sections, int i){
     case String s when s.matches("Aim Story \\(.+\\):") -> aimStory(p, sections, i, rest);
     case String s when s.matches("Define .*:") -> storyLines(p, rest);
     case String s when s.matches("Notation(\\[" + nonterminal + "\\])?: .*") -> notation(p, head, rest);
+    case String s when s.startsWith("Terminology: ") -> terminology(p, head, rest);
     case String s when s.startsWith("Signature: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the signature line \"%s\": a Signature section is one line \"Signature: \" followed by any text; one empty line separates a Signature section from the next section.".formatted(l.text(), head.text())));
-    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\", \"Axiom:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \" or \"Signature: \" followed by any text.".formatted(head.text()));
+    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\", \"Axiom:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \", \"Signature: \" or \"Terminology: \" followed by any text.".formatted(head.text()));
   }
 }
 void equalities(Path p, Line l, boolean defined, boolean adds){
@@ -108,6 +110,15 @@ boolean bareEquals(String text){
     if (c == '=' && depth == 0){ return true; }
   }
   return false;
+}
+void terminology(Path p, Line head, List<Line> rest){
+  var text= head.text().substring("Terminology: ".length());
+  int colon= text.indexOf(": ");
+  rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the terminology line \"%s\": a Terminology section is one line \"Terminology: \", a term, \": \" and the meaning of the term; one empty line separates a Terminology section from the next section.".formatted(l.text(), head.text())));
+  if (colon <= 0 || colon + 2 == text.length()){ error(p, head.number(), "\"%s\" has no term followed by \": \" and a meaning: a Terminology section is \"Terminology: \", a term, \": \" and the meaning of the term.".formatted(head.text())); return; }
+  var term= text.substring(0, colon);
+  var first= terms.putIfAbsent(term, p + ":" + head.number());
+  if (first != null){ error(p, head.number(), "the term \"%s\" is defined again: %s defines it first.".formatted(term, first)); }
 }
 void grammarLine(Path p, Line l){
   var a= atomsLineRegex.matcher(l.text());
