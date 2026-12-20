@@ -94,8 +94,9 @@ void section(Path p, List<List<Line>> sections, int i){
     case String s when s.matches("Define .*:") -> storyLines(p, rest);
     case String s when s.matches("Notation(\\[" + nonterminal + "\\])?: .*") -> notation(p, head, rest);
     case String s when s.startsWith("Terminology: ") -> terminology(p, head, rest);
+    case String s when s.matches("Terminology .*:") -> storyLines(p, rest);
     case String s when s.startsWith("Signature: ") -> rest.forEach(l -> error(p, l.number(), "\"%s\" comes after the signature line \"%s\": a Signature section is one line \"Signature: \" followed by any text; one empty line separates a Signature section from the next section.".formatted(l.text(), head.text())));
-    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" followed by any text and \":\", \"Invariant:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \", \"Signature: \", \"Terminology: \" or \"Axiom: \" followed by any text.".formatted(head.text()));
+    default -> error(p, head.number(), "\"%s\" is not a category line: the first line of a section is \"Text:\", \"Grammar:\", \"Well formedness:\", \"Story:\", \"Accept Story:\", \"Aim Story (\" followed by any text and \"):\", \"Define \" or \"Terminology \" followed by any text and \":\", \"Invariant:\" or \"Implementation notes:\", followed by any number of spaces, or \"Notation: \", \"Signature: \", \"Terminology: \" or \"Axiom: \" followed by any text.".formatted(head.text()));
   }
 }
 void equalities(Path p, Line l, boolean defined, boolean adds){
