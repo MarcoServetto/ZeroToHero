@@ -15,6 +15,7 @@ The accepted icons are sorted by kind, one folder per kind:
 - transport: vehicles;
 - science: the instruments and pictures of science and learning;
 - sports: sports, their gear and their athletes;
+- medieval: people of the Middle Ages, their ranks and their trades;
 - games: games and the things of games.
 A folder that grows past about 300 icons is split into narrower folders.
 discarded_options holds designs worth keeping that are not accepted: other designs of the Fearless pair, and icons that an accepted icon replaced or outshone.
