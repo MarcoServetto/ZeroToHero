@@ -43,6 +43,7 @@ An inspiration is a seed for variety.
 A computer icon gets a detail level, a computer thing and a state.
 A game icon gets a detail level, a game trope, a game kind, a look and a theme.
 A subject icon gets a detail level, a subject and a mood.
+A thing icon gets only its subject: the subject is the whole brief, with no mood or theme to colour it.
 The subjects fill the gaps of the family: kinds of icon that are common in free icon sets and missing here.
 A subject icon invites several uses: a lighthouse can stand for a notification centre, a guide or a game about ships.
 The finished icon does not need to show its inspiration.
