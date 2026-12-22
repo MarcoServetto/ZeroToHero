@@ -14,6 +14,8 @@ The accepted icons are sorted by kind, one folder per kind:
 - places: buildings and other places people make;
 - transport: vehicles;
 - science: the instruments and pictures of science and learning;
+- food: things to eat;
+- people: people of today and their work;
 - sports: sports, their gear and their athletes;
 - medieval: people of the Middle Ages, their ranks and their trades;
 - creatures: creatures of myth and folklore, fantasy monsters, strange real animals and invented creatures;
