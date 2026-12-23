@@ -51,7 +51,8 @@ A thing icon gets only its subject: the subject is the whole brief, with no mood
 The subjects fill the gaps of the family: kinds of icon that are common in free icon sets and missing here.
 A subject icon invites several uses: a lighthouse can stand for a notification centre, a guide or a game about ships.
 The finished icon does not need to show its inspiration.
-inspirations.txt has one line for every icon an agent was ever asked to draw, so that no inspiration is given twice.
+The idea of a weak icon can be drawn again from scratch: the new drawing is one more icon with a name of its own, and the weak icon stays.
+inspirations.txt has one line for every icon an agent was ever asked to draw, so that an inspiration is given twice only to draw the idea of a weak icon again.
 An icon does not reproduce the characters, logo or distinctive look of an existing game.
 
 Tools
