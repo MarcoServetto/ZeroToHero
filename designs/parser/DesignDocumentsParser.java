@@ -8,7 +8,7 @@ final Pattern grammarLineRegex= Pattern.compile("(" + nonterminal + ") *::=.*");
 final Pattern atomRegex= Pattern.compile("#[A-Za-z][A-Za-z0-9]*");
 final Pattern atomsLineRegex= Pattern.compile(atomRegex + "(?:, " + atomRegex + ")* in (" + nonterminal + ")");
 final Pattern wellFormednessLineRegex= Pattern.compile("in +(" + nonterminal + "):.*");
-final Pattern keywordRegex= Pattern.compile(". (event|action|after|fact|if|error) .*");
+final Pattern keywordRegex= Pattern.compile(". (event|action|after|during|fact|if|error) .*");
 final Pattern ifRegex= Pattern.compile(". if .+ return .+");
 final Pattern propagateErrorRegex= Pattern.compile(". action propagate\\[(#[A-Za-z][A-Za-z0-9]*|" + nonterminalStart + "[A-Za-z0-9']*)\\] .+");
 final Map<String, String> defined= new HashMap<>();
@@ -174,10 +174,10 @@ void storyLines(Path p, List<Line> lines){
     if (i == 26){ error(p, l.number(), "this is story line 27 of its section: the labels go only from A to Z."); return; }
     var label= (char)('A' + i) + " ";
     if (!l.text().startsWith(label)){ error(p, l.number(), "\"%s\" is story line %d of its section, so it starts with \"%s\": the labels of a section are A, B, C, ... in order, each followed by a space.".formatted(l.text(), i + 1, label)); return; }
-    if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"fact\", \"if\" or \"error\", then a space and any text; \"action\" can be followed by \" try\" or \" propagate\".".formatted(l.text())); continue; }
+    if (!keywordRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has no keyword after its label: after the label and a space, a story line has \"event\", \"action\", \"after\", \"during\", \"fact\", \"if\" or \"error\", then a space and any text; \"action\" can be followed by \" try\" or \" propagate\".".formatted(l.text())); continue; }
     if (l.text().startsWith(label + "if ") && !ifRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" has the keyword \"if\", so after \"if\" it has a condition, then \" return \", then any text.".formatted(l.text())); }
     if (l.text().startsWith(label + "action propagate[") && !propagateErrorRegex.matcher(l.text()).matches()){ error(p, l.number(), "\"%s\" starts with \"action propagate[\", so it goes on with an Error (an atom or a metavariable), \"]\", a space and a condition.".formatted(l.text())); }
-    if (l.text().startsWith(label + "after ") && (i == 0 || !lines.get(i - 1).text().startsWith((char)('A' + i - 1) + " action "))){ error(p, l.number(), "\"%s\" has the keyword \"after\", so the line directly before it has the keyword \"action\", \"action try\" or \"action propagate\": an \"after\" line states the side effects of the action directly before.".formatted(l.text())); }
+    if (l.text().matches(". (after|during) .*") && lines.subList(0, i).stream().noneMatch(e -> e.text().startsWith("action ", 2))){ error(p, l.number(), "\"%s\" has the keyword \"after\" or \"during\", so a line before it has the keyword \"action\", \"action try\" or \"action propagate\": an \"after\" line states a side effect of the last action before it, and a \"during\" line states how something external interacts with that action.".formatted(l.text())); }
     if (l.text().startsWith(label + "error ") && i + 1 < lines.size()){ error(p, l.number(), "\"%s\" has the keyword \"error\" and is not the last line of its section: an \"error\" line ends the call.".formatted(l.text())); }
   }
 }
