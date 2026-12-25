@@ -193,9 +193,11 @@ IfSome: {
     .then -> Opts#e; .else -> {} 
   } }
 Yield: Sealed { #: Void->_Magic! }//returns `Void` if the current thread has not been listed for termination
-Rev: { #[T,K](by: OrderBy[T,K]): OrderBy[T] ->
-  {t0, t1, m -> by#t0 <=> (by#t1, {.lt -> m.gt; .eq -> m.eq; .gt -> m.lt})} 
-  }
+Rev: { #[T,K](by: OrderBy[T,K]): OrderBy[T,K] -> {t -> _RevOrder#(by#t)}; }
+_RevOrder: { #[K](o: read Order[K]): read Order[K] -> {
+  .close -> o.close;
+  .cmp k0, k1 -> o.cmp(k0, k1)#{.lt -> {::.gt}; .eq -> {::.eq}; .gt -> {::.lt}};
+  } }
 _Collapse: {
   #[E:*,K](xs: mut List[E], by: OrderBy[imm E,K]): mut List[E] -> Block#
     .var[mut Opt[read Order[K]]] last = {{}}
@@ -840,7 +842,7 @@ Evolve: { #(pop: mut List[mut Repr[Individual]], survivors: Nat): mut List[mut R
     .list }
 ```
 - The `map` before the `sort` evaluates the fitness of each large individual in parallel, each task mutating only its own `Repr`, and stores the result in it. No lambda captures anything, so all carry the onlyImmCapture flag.
-- `sort` is a fence: it waits for every fitness, and `Rev` sends the fittest downstream before the others. Its `by` only reads the stored fitness, which matters since `by` computes a key on every comparison.
+- `sort` is a fence: it waits for every fitness, and `Rev` sends the fittest downstream before the others. Its `by` only reads the stored fitness.
 - `limit survivors` comes after the fence, so the count is known and there are no positive speculation calls.
 - `flatMap` turns each survivor into the `imm` genomes of its offspring; with `read`/`imm` elements the data parallel region keeps going, where `flatMapMut` would stop it.
 - The `map` before `.list` builds fresh `Repr`s in parallel (`Individuals#g` takes only an `imm` genome, so its result can be `iso`), and `.list` collects the new generation.
@@ -1290,7 +1292,7 @@ Both make `n-1` calls of `by` on `n` elements: the linear scan compares each ele
 The two differ in which pairs they compare. The linear scan compares each element with the current maximum, so every call depends on the answer of the call before it, and the calls can not be split between workers. The max tree compares pairs fixed by the indexes alone, so the merges of different blocks run on different workers. The difference is observable only when a call of `by` throws, does not terminate, or breaks the contract of an order.
 `Maxes` computes `by#e` once per element, as `_Max#` does.
 
-`Rev` swaps the outcome, not the arguments: `by#t0 <=> (by#t1, m')` computes the key of `t0` before the key of `t1`, as `by` itself does, so every call `by` receives is the same call, in the same order, in both. Ties stay ties, so the same elements are sent downstream in the same flow order, and if a call of `by` throws or does not terminate, it is the same call.
+`Rev` swaps the outcome, not the arguments: the key of `t` is `by#t`, as without `Rev`, so every call `by` receives is the same call, in the same order, in both. Ties stay ties, so the same elements are sent downstream in the same flow order, and if a call of `by` throws or does not terminate, it is the same call.
 
 ### sortDistinct
 
