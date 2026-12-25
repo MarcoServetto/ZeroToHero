@@ -173,25 +173,13 @@ The source and the stages only record what they are, in the chain; the terminal 
 ### Signatures
 
 ```
-ActorImpl[S:*,E:*,R]:      { read #(down: mut ActorSink[R],  state: S,      e: E): mut ContinueBreak[Void] }
-ActorImplMut[S:*,E:*,R:*]: { read #(down: mutH ActorSink[R], state: mutH S, e: E): mut ContinueBreak[Void] }
-ActorSink[E:*]: Sealed {
-  mut #(e: E): Void->_Magic!;//sends `e` downstream: the stages after it receive `e` before `#` returns.
-  read .push: ActorSinkHelper->ActorSinkHelper;
-  read .pushOpt: ActorSinkOptHelper->ActorSinkOptHelper;
+ActorImpl[S:*,E:*,R]:      { read #[X](down: mut ActorSink[X,R], key: mutH ActorKey[X], state: S,      e: E): mut ContinueBreak[Void] }
+ActorImplMut[S:*,E:*,R:*]: { read #[X](down: mut ActorSink[X,R], key: mutH ActorKey[X], state: mutH S, e: E): mut ContinueBreak[Void] }
+ActorSink[X,E:*]: Sealed {
+  mut #(key: mutH ActorKey[X], e: E): Void;//sends `e` downstream: the stages after it receive `e` before `#` returns.
+  mut .pushOpt(key: mutH ActorKey[X], o: mut Opt[E]): Void -> o.seqFlow.forEach(key, {k, e -> this#(k, e)});
   }
-ActorSinkHelper: Sealed {
-  imm #[E:*](down: mutH ActorSink[E], e: E): Void->_Magic!;
-}//`this#(down, e)` is `down#e`, also on a `mutH` sink
-ActorSinkOptHelper: Sealed {
-  imm #[E:*](down: mutH ActorSink[E], e: mut Opt[E]): Void -> e
-    .isSome
-    .if[_PushOptStep[E]]{
-      .then -> {d, o -> d.push#(d, o!)};
-      .else -> {_, _ -> Void} }
-    #(down, e)
-  }
-_PushOptStep[E:*]: { read #(down: mutH ActorSink[E], e: mut Opt[E]): Void }
+ActorKey[X]: Sealed { mut ._key: Void; }//only the flow makes the key of a sink
 ForEachBody[A,E:*]: { mut #(a: mutH A, e: E): Void }
 FoldAcc[E:*,R:**]: { mut .result: R; mut .acc(E): mut FoldAcc[E,R] }
 AsImm[E:*, R]: { read #(E): R; }
@@ -205,9 +193,11 @@ IfSome: {
     .then -> Opts#e; .else -> {} 
   } }
 Yield: Sealed { #: Void->_Magic! }//returns `Void` if the current thread has not been listed for termination
-Rev: { #[T,K](by: OrderBy[T,K]): OrderBy[T] ->
-  {t0, t1, m -> by#t0 <=> (by#t1, {.lt -> m.gt; .eq -> m.eq; .gt -> m.lt})} 
-  }
+Rev: { #[T,K](by: OrderBy[T,K]): OrderBy[T,K] -> {t -> _RevOrder#(by#t)}; }
+_RevOrder: { #[K](o: read Order[K]): read Order[K] -> {
+  .close -> o.close;
+  .cmp k0, k1 -> o.cmp(k0, k1)#{.lt -> {::.gt}; .eq -> {::.eq}; .gt -> {::.lt}};
+  } }
 _Collapse: {
   #[E:*,K](xs: mut List[E], by: OrderBy[imm E,K]): mut List[E] -> Block#
     .var[mut Opt[read Order[K]]] last = {{}}
@@ -359,8 +349,8 @@ Flow[E:*]: {
   mut .recoverFlow(mode: FlowMode[E]): mut Flow[E];
   //desugared stages
   mut .flatMapMut[R:*](f: read F[E, mut ToFlow[R]]): mut Flow[R] ->
-    this.actorMut[Void, R](Void, {down, _, e ->
-      Block#(f#e .seqFlow.for(down, {d, x -> d.push#(d, x)}), Continue#)});
+    this.actorMut[Void, R](Void, {down, key, _, e ->
+      Block#(f#e .seqFlow.for(key, {k, x -> down#(k, x)}), Continue#)});
   mut .map[R:*](f: read F[E, R]): mut Flow[R] -> this.flatMapMut{e -> Lists#(f#e)};
   mut .filter(f: read F[E, Bool]): mut Flow[E] -> this.flatMapMut{e -> f#e ?[mut List[E]]{ .then -> Lists#e; .else -> {} }};
   mut .flatMap[R:*](f: read F[E, read ToFlow[R]]): mut Flow[read/imm R] -> this.flatMapMut{e -> f#e .seqFlow.list};
@@ -368,17 +358,17 @@ Flow[E:*]: {
   mut .mapFilter[R:*](f: read F[E, mut Opt[R]]): mut Flow[R] -> this.map f .filter{o -> o.isSome}.map{o -> o!};
   mut .limit(n: Nat): mut Flow[E] -> n == 0 ? {
     .then -> Error.msg`.limit 0 asks a whole chain of stages for no elements`;
-    .else -> this.actorMut[mut Count[Nat], E](Count.nat n, {down, s, e -> Block#(
-      down.push#(down, e),
+    .else -> this.actorMut[mut Count[Nat], E](Count.nat n, {down, key, s, e -> Block#(
+      down#(key, e),
       s--,
       s.get == 0 ? { .then -> Break#; .else -> Continue# })});
     };
   mut .scan[S:imm](acc: imm S, f: read F[S,E,S]): mut Flow[imm S] ->
-    this.actor[mut Var[imm S], S](Vars#[imm S](acc), {down, s, e ->
-      Block#(s.set(f#(s.get, e)), down.push#(down, s.get), Continue#)});
+    this.actor[mut Var[imm S], S](Vars#[imm S](acc), {down, key, s, e ->
+      Block#(s.set(f#(s.get, e)), down#(key, s.get), Continue#)});
   mut .map[C,R:*](ctx: iso ToIso[C], f: read F[iso C,E,R]): mut Flow[R] ->
-    this.actorMut[ToIso[C], R](ctx, {down, s, e ->
-      Block#(down.push#(down, f#(s.iso.close, e)), Continue#)});
+    this.actorMut[ToIso[C], R](ctx, {down, key, s, e ->
+      Block#(down#(key, f#(s.iso.close, e)), Continue#)});
   mut .peek[C](ctx: iso ToIso[C], f: read F[iso C, E, Void]): mut Flow[E] ->
     this.map(ctx, {c, e -> Block#(f#(c, e), e)});
   mut .sort[K](by: OrderBy[imm E,K]): mut Flow[E] -> this.allToAll{xs -> _Sort#(xs, by, xs.size)};
@@ -798,8 +788,8 @@ A short-circuit terminal that checks 8 elements in parallel and returns the one 
 An `actor` or `actorMut` node never runs out of order: it receives the elements in flow order, and its state can record that order. It can still make positive speculation calls, ahead of a decision point after it:
 ```
 l.flow
-  .actorMut[mut Var[Nat], Nat](Vars#[Nat]0, {down, s, e ->
-    Block#(s.set(s.get + e), down.push#(down, s.get), Continue#)})
+  .actorMut[mut Var[Nat], Nat](Vars#[Nat]0, {down, key, s, e ->
+    Block#(s.set(s.get + e), down#(key, s.get), Continue#)})
   .limit 3
   .list
 ```
@@ -808,8 +798,8 @@ Under pipeline parallelism the `actorMut` node can make its call on the element 
 The stages before an `actor` or `actorMut` that returns `Break#` can make positive speculation calls too. In
 ```
 l.flow.map f
-  .actorMut[Void, Nat](Void, {down, _, e -> Block#(
-    down.pushOpt#(down, IfSome#(e <= 5, e)),
+  .actorMut[Void, Nat](Void, {down, key, _, e -> Block#(
+    down.pushOpt(key, IfSome#(e <= 5, e)),
     e > 5 ? { .then -> Break#; .else -> Continue# })})
   .list
 ```
@@ -852,7 +842,7 @@ Evolve: { #(pop: mut List[mut Repr[Individual]], survivors: Nat): mut List[mut R
     .list }
 ```
 - The `map` before the `sort` evaluates the fitness of each large individual in parallel, each task mutating only its own `Repr`, and stores the result in it. No lambda captures anything, so all carry the onlyImmCapture flag.
-- `sort` is a fence: it waits for every fitness, and `Rev` sends the fittest downstream before the others. Its `by` only reads the stored fitness, which matters since `by` computes a key on every comparison.
+- `sort` is a fence: it waits for every fitness, and `Rev` sends the fittest downstream before the others. Its `by` only reads the stored fitness.
 - `limit survivors` comes after the fence, so the count is known and there are no positive speculation calls.
 - `flatMap` turns each survivor into the `imm` genomes of its offspring; with `read`/`imm` elements the data parallel region keeps going, where `flatMapMut` would stop it.
 - The `map` before `.list` builds fresh `Repr`s in parallel (`Individuals#g` takes only an `imm` genome, so its result can be `iso`), and `.list` collects the new generation.
@@ -1032,7 +1022,7 @@ A worker may have a smaller stack than the calling worker, so a call may throw a
 
 ### A `Break#` while the call before it is still running
 
-A stage after an `actor` or `actorMut` may return `Break#` on an element the actor sent downstream while the actor call that sent it is still running: the elements of a `flatMapMut` expansion after the one that fills a `limit`, or the code between two calls of `down.push#`. That call is one the sequential strategy makes, and it completes: an element sent downstream after the break is dropped, the rest of the call runs, and what it throws or whether it terminates is part of what the whole flow expression returns; no element is processed once it has returned. With the actor ``{down, s, e -> Block#(down.push#(down, e), Error.msg`after`, Continue#)}`` before `.limit 1 .list`, the whole flow expression throws `after`. A code generator inlining the actor body lets the call finish and drops the elements sent downstream after the break; a `return` inside the loops of the pseudocode is legal where nothing the sequential strategy runs follows the `down.push#` in the same call, as in the finished list of a `flatMap` expansion and in the actor of `limit` itself. Under pipeline parallelism the actor node may already be running the calls on the elements after it when the break is received: those calls are positive speculation calls, cancelled as speculative calls are over `ParImm` and `ParRead`, with the usual holding, and not allowed over `ParRepr` and `ParPod`, so an actor whose stage after may break runs in lockstep with it.
+A stage after an `actor` or `actorMut` may return `Break#` on an element the actor sent downstream while the actor call that sent it is still running: the elements of a `flatMapMut` expansion after the one that fills a `limit`, or the code between two calls of `down#`. That call is one the sequential strategy makes, and it completes: an element sent downstream after the break is dropped, the rest of the call runs, and what it throws or whether it terminates is part of what the whole flow expression returns; no element is processed once it has returned. With the actor ``{down, key, s, e -> Block#(down#(key, e), Error.msg`after`, Continue#)}`` before `.limit 1 .list`, the whole flow expression throws `after`. A code generator inlining the actor body lets the call finish and drops the elements sent downstream after the break; a `return` inside the loops of the pseudocode is legal where nothing the sequential strategy runs follows the `down#` in the same call, as in the finished list of a `flatMap` expansion and in the actor of `limit` itself. Under pipeline parallelism the actor node may already be running the calls on the elements after it when the break is received: those calls are positive speculation calls, cancelled as speculative calls are over `ParImm` and `ParRead`, with the usual holding, and not allowed over `ParRepr` and `ParPod`, so an actor whose stage after may break runs in lockstep with it.
 
 ### Cancellation: `Yield#`
 
@@ -1152,7 +1142,7 @@ Scan is a common concept in other approaches; the main differences are:
 ### map with context
 
 `map(a, g)` behaves exactly like its desugaring through `actorMut`, and buys a simpler signature without affecting
-optimisation/parallelisation: `actorMut` passes the state as `mutH S` together with the sink,
+optimisation/parallelisation: `actorMut` passes the state as `mutH S` together with the sink and its key,
 and asks for `Continue#` or `Break#`, while `map(a, g)` takes a lambda of two arguments
 returning one element.
 
@@ -1194,7 +1184,7 @@ The restricted signature allows more parallelism: no stage after it can mutate t
 Long chains of stages may still compose nodes and data parallel regions.
 
 Actor and actorMut are conceptually the same method, with different type signatures to cover more cases.
-They take an iso actor state and a lambda with three arguments: the sink, the current state and the current element.
+They take an iso actor state and a lambda with four arguments: the sink, the key of the sink, the current state and the current element.
 Where the flatMap lambda returns a list of elements, this lambda sends them downstream through the sink.
 This avoids allocating a container for them, and enables more parallelism: each element can start the next stage as soon as it is sent downstream, instead of waiting for a whole group to be computed.
 
@@ -1203,21 +1193,23 @@ Many other approaches do 'something' if the sink is sent downstream as an elemen
 In Java, with gatherers, the results are unpredictable, depending on implementation details and differing between parallel and sequential flows.
 Sending the sink, or the mutable actor state, downstream is highly counter intuitive, and even a consistent design for it would make parallelisation either unsafe or very limited.
 
-If the elements sent downstream can be mut, the sink itself, or the mutable actor state, could be sent downstream as a mut element. There are two ways to avoid this:
-- `actor` does not send mut elements downstream. Since mut can be assigned to read, read is blocked too and only imm survives; the sink stays `mut` and the state is passed as it is, and both can be used anywhere in the lambda. This simple restriction works in most cases.
-- `actorMut` uses the harder to use but more expressive hygienic types: mut elements can be sent downstream, but the actor state and the sink are sealed as `mutH`. A `mutH` binding can be called and passed on as an argument, but never stored, returned, sent downstream or captured by any literal. A `mut` method called on a hygienic receiver takes only `iso` and `imm` arguments, and a `mut` or `read` result comes back `mutH` or `readH`.
-To send many elements downstream, like every element of a list, the sink is passed to the `for` that takes a hygienic value: `xs.seqFlow.for(down, {d, x -> d.push#(d, x)})`.
+If the elements sent downstream can be mut, an object capturing the sink, or the mutable actor state, could be sent downstream as a mut element.
+An object capturing the sink can not use the sink: the sink sends an element only together with its key, and the key is `mutH`, so no literal can capture the key. The type parameter `X` links each key to its sink: the key of another sink does not typecheck.
+There are two ways to avoid sending the state:
+- `actor` does not send mut elements downstream. Since mut can be assigned to read, read is blocked too and only imm survives; the state is passed as it is, and can be used anywhere in the lambda. This simple restriction works in most cases.
+- `actorMut` uses the harder to use but more expressive hygienic types: mut elements can be sent downstream, but the actor state is sealed as `mutH`. A `mutH` binding can be called and passed on as an argument, but never stored, returned, sent downstream or captured by any literal. A `mut` method called on a hygienic receiver takes only `iso` and `imm` arguments, and a `mut` or `read` result comes back `mutH` or `readH`.
+To send many elements downstream, like every element of a list, the key is passed to the `for` that takes a hygienic value: `xs.seqFlow.for(key, {k, x -> down#(k, x)})`.
 
-**Using the sink and the state of `actorMut`:**\
-In `actorMut` the sink and the state are `mutH`, and a `mutH` binding can not be captured by any literal, so they appear only as receivers and arguments in the body of the lambda itself, never inside a nested literal: not in a branch of `? {..}`, not in a `.match{..}`, a `.thenDo{..}`, a `|> {..}` or a `.do{..}`. A step that sends an element downstream conditionally computes its decision first, as a `Bool` or a `mut Opt`, sends it with `pushOpt`, and answers `Continue#` or `Break#` from that decision; `IfSome` computes such a `mut Opt`, and a helper method taking the sink and the state as `mutH` parameters gives a name to what the step needs twice. A stage that has to keep a `read` key or a `mut` element across its calls can not be an `actorMut` at all, and should not: a stage sends an element downstream or keeps it, never both. In `actor` the sink is `mut` and the state is passed as it is, so both can be used anywhere in the lambda, as the window example does.
+**Using the key and the state of `actorMut`:**\
+In `actorMut` the key and the state are `mutH`, and a `mutH` binding can not be captured by any literal, so they appear only as receivers and arguments in the body of the lambda itself, never inside a nested literal: not in a branch of `? {..}`, not in a `.match{..}`, a `.thenDo{..}`, a `|> {..}` or a `.do{..}`. A step that sends an element downstream conditionally computes its decision first, as a `Bool` or a `mut Opt`, sends it with `pushOpt`, and answers `Continue#` or `Break#` from that decision; `IfSome` computes such a `mut Opt`, and a helper method taking the sink, and the key and the state as `mutH` parameters, gives a name to what the step needs twice. A stage that has to keep a `read` key or a `mut` element across its calls can not be an `actorMut` at all, and should not: a stage sends an element downstream or keeps it, never both. In `actor` the key is `mutH` too, so an element is sent downstream in the same way, as the window example does; the state is passed as it is, so it can be used anywhere in the lambda.
 
 **Example for actor:**\
 Some other approaches support a 'window', for example processing a list of numbers through a sliding window of width 3:
 ```
 Lists#(1,2,3,4,5,6,7,8).flow
-  .actor[mut Var[List[Nat]], List[Nat]](Vars#[List[Nat]]{}, {down, s, e -> Block#(
+  .actor[mut Var[List[Nat]], List[Nat]](Vars#[List[Nat]]{}, {down, key, s, e -> Block#(
     s.set(Trim#(s.get +> e, 3)),
-    s.get.size == 3 .thenDo{ down.push#(down, s.get)},
+    down.pushOpt(key, IfSome#(s.get.size == 3, s.get)),
     Continue#
     )})
   .map{..}
@@ -1262,8 +1254,8 @@ Survivor: { #(room: readH Room, h: mut Hero): mut Opt[mut Hero] ->
   room.buried(h.name) ?{ .then -> {}; .else -> Opts#h } }
 
 heroes.flow
-  .actorMut[Room, mut Hero](room1, {down, s, h -> Block#(Visit#(s, h), down.pushOpt#(down, Survivor#(s, h)), Continue#)})
-  .actorMut[Room, mut Hero](room2, {down, s, h -> Block#(Visit#(s, h), down.pushOpt#(down, Survivor#(s, h)), Continue#)})
+  .actorMut[Room, mut Hero](room1, {down, key, s, h -> Block#(Visit#(s, h), down.pushOpt(key, Survivor#(s, h)), Continue#)})
+  .actorMut[Room, mut Hero](room2, {down, key, s, h -> Block#(Visit#(s, h), down.pushOpt(key, Survivor#(s, h)), Continue#)})
   .list
 ```
 `Room` can have no method taking the hero: the hero is mut.
@@ -1300,7 +1292,7 @@ Both make `n-1` calls of `by` on `n` elements: the linear scan compares each ele
 The two differ in which pairs they compare. The linear scan compares each element with the current maximum, so every call depends on the answer of the call before it, and the calls can not be split between workers. The max tree compares pairs fixed by the indexes alone, so the merges of different blocks run on different workers. The difference is observable only when a call of `by` throws, does not terminate, or breaks the contract of an order.
 `Maxes` computes `by#e` once per element, as `_Max#` does.
 
-`Rev` swaps the outcome, not the arguments: `by#t0 <=> (by#t1, m')` computes the key of `t0` before the key of `t1`, as `by` itself does, so every call `by` receives is the same call, in the same order, in both. Ties stay ties, so the same elements are sent downstream in the same flow order, and if a call of `by` throws or does not terminate, it is the same call.
+`Rev` swaps the outcome, not the arguments: the key of `t` is `by#t`, as without `Rev`, so every call `by` receives is the same call, in the same order, in both. Ties stay ties, so the same elements are sent downstream in the same flow order, and if a call of `by` throws or does not terminate, it is the same call.
 
 ### sortDistinct
 
@@ -1397,7 +1389,7 @@ with the flag on every lambda of the stages, and with source elements that are `
 The first two conditions are needed:
 - `read` source elements are not enough. With `m: mut List[mut Person]` and `r: read List[mut Person]` the same list, in `r.flow(ParRead#).map{p -> p.age}.for{a -> Block#(ages.add a, m.get(3).birthday)}`, with `ages` a fresh `mut EList[Nat]`, the `for` lambda captures `m`: running it on the element at index 0 before the map stage runs on index 3 changes the age `ages` holds at index 3.
 - In mode `Seq` the elements can share `mut` objects: two persons can share one `mut Address`, and the `for` call on one person can mutate what the map stage reads on the other. Under `ParRepr`, the `for` lambda is exempt from the onlyImmCapture flag and can capture a `p: mut Repr[T]` that is also an element.
-The `for` calls made this way are speculative calls: under the sequential strategy every call of every stage comes before the first `for` call, so a `for` call on the element at index `j` runs before a call of a stage at a greater index that may still throw or not terminate. As for every speculative call, its exception is held until every stage has finished with every element, and it never delays the exception of a stage: the `for` lambda runs in a node of its own, not on the calling worker, the node stops at its first exception and holds it, and the terminal returns as soon as it receives an exception of a stage, whatever the node is doing. Running the `for` lambda on the calling worker as it receives the elements would throw its exception at index `2` where the sequential strategy throws the exception of a stage at index `5`, and would not return at all where that lambda does not terminate at index `2`. Every mutation such a call makes, also while it is still running after the whole flow expression has returned, is on objects that are garbage collectable once the exception of the stage is caught. The same holds for the `mutH` value passed to `.for(a, f)`, such as the sink or the state of an enclosing `actorMut`, whose call has then thrown; the runtime still drops every element sent through a sink after the call that owns it has returned.
+The `for` calls made this way are speculative calls: under the sequential strategy every call of every stage comes before the first `for` call, so a `for` call on the element at index `j` runs before a call of a stage at a greater index that may still throw or not terminate. As for every speculative call, its exception is held until every stage has finished with every element, and it never delays the exception of a stage: the `for` lambda runs in a node of its own, not on the calling worker, the node stops at its first exception and holds it, and the terminal returns as soon as it receives an exception of a stage, whatever the node is doing. Running the `for` lambda on the calling worker as it receives the elements would throw its exception at index `2` where the sequential strategy throws the exception of a stage at index `5`, and would not return at all where that lambda does not terminate at index `2`. Every mutation such a call makes, also while it is still running after the whole flow expression has returned, is on objects that are garbage collectable once the exception of the stage is caught. The same holds for the `mutH` value passed to `.for(a, f)`, such as the key or the state of an enclosing `actorMut`, whose call has then thrown; the runtime still drops every element sent through a sink after the call that owns it has returned.
 This avoids materialising large ranges, as in
 `0~~10000000 .flow.map{..}.for{..}`
 as long as the `for` lambda keeps up with the stages: the stages can not wait for the node, since one of them may still throw at a greater index, so when the node falls behind their results wait for it in its mailbox, up to the whole materialisation.
@@ -1863,12 +1855,12 @@ No strategy makes positive speculation calls: no element after index `2` is ever
 ```
 l.flow
   .map f
-  .actorMut[mut Var[Nat], Nat](Vars#[Nat]0, {down, s, e ->
-    Block#(s.set(s.get + e), down.push#(down, s.get), Continue#)})
+  .actorMut[mut Var[Nat], Nat](Vars#[Nat]0, {down, key, s, e ->
+    Block#(s.set(s.get + e), down#(key, s.get), Continue#)})
   .map g .list
 ```
 
-Let `h` be the actor lambda, `s` the state built by `Vars#[Nat]0`, `down` the sink that applies `g` to each value sent through it, and `sj` the sum of `f#e0` up to `f#ej`. If there is a smallest index `j` such that `h#(down, s, f#ej)` throws or does not terminate, the whole flow expression returns what `h#(down, s, f#ej)` returns.\
+Let `h` be the actor lambda, `s` the state built by `Vars#[Nat]0`, `down` the sink that applies `g` to each value sent through it, `key` its key, and `sj` the sum of `f#e0` up to `f#ej`. If there is a smallest index `j` such that `h#(down, key, s, f#ej)` throws or does not terminate, the whole flow expression returns what `h#(down, key, s, f#ej)` returns.\
 Otherwise the whole flow expression returns the list of `g#s0` to `g#s7`.
 
 The actor can not be split: the call for one element observes what the calls for the elements before it in flow order left in the state.
@@ -2185,7 +2177,7 @@ Open in **Stage 2: Sequential**. Options: (a) the flow object keeps the chain as
 Every `<HELP ME WITH WORDING>` of this document: the messages of **Misuse exceptions**. Written in the style of the messages of the Frontend: the shape verbatim, what is wrong, the shape to write instead. Can be done one message at a time as the checks are implemented.
 
 4. **Deferred to Stage 3, not needed before.**\
-The sink of `actor` as `mut` or `mutH` (a `down.push#` inside `Repr.mutate` after a `Break#`; under the sequential strategy **A `Break#` while the call before it is still running** already decides: the rest of the call runs); `Yield#` and the catch points of **Cancellation** under **Implementation pitfalls**; the hints that never throw. Listed so that no session spends time on them before Stage 2 exists.
+`Yield#` and the catch points of **Cancellation** under **Implementation pitfalls**; the hints that never throw. Listed so that no session spends time on them before Stage 2 exists.
 
 ### Stage 2: Sequential
 
@@ -2223,7 +2215,7 @@ Tests: the pseudocode of the examples as the expected output of the generator fo
 ### Canonical form
 
 Before generating code, a backend can rewrite the chain into a canonical form. Each rewrite keeps every call and the order of the calls, so the whole flow expression returns the same for every lambda, including those that throw or do not terminate.
-A 1-1 stage sends downstream exactly one element for each element it receives and never stops receiving: `map`, `peek`, `scan`, map with context, and an `actor` or `actorMut` whose lambda calls `down.push#` exactly once and returns `Continue#` on every path.
+A 1-1 stage sends downstream exactly one element for each element it receives and never stops receiving: `map`, `peek`, `scan`, map with context, and an `actor` or `actorMut` whose lambda calls `down#` exactly once and returns `Continue#` on every path.
 - `.map f .limit n` is `.limit n .map f`. `map` goes 1-1, and `.limit n` breaks right after sending its `n`th element downstream, so both make the calls of `f` on the elements at the first `n` indexes, each before the calls of the stages after it on the same element. The same holds for every 1-1 stage. Written with only `map`, `peek`, `scan`, map and peek with context before the `limit`, the shape throws a deceptive shape exception.
 - `.limit n .limit m` is `.limit(n.min(m))`; written in a row, the two limits throw a deceptive shape exception.
 - `.map f .map g` is `.map{x -> g#(f#x)}`, and `.filter p .filter q` is `.filter{x -> p#x && {q#x}}`.
@@ -2630,10 +2622,10 @@ Similarly, Fearless programs with a few occurrences of hygienics can do more, wi
 
 **The type system as the reviewer:**\
 The type system blocks what is subtly unsound for exactly the reasons this document is about, and it does so before the writer or the reader of a desugaring sees the problem; neither of us saw any of the ones below until the compiler refused the code. A desugaring that does not typecheck is the first place to suspect the design, not the type system. The cases this document met:
-- a `mutH` binding can not be captured by any literal: a `down.push#` to the hygienic sink inside a `|>`, `.match`, `.thenDo` or `? {}` literal is rejected, and the shape that is accepted is the one under **Using the sink and the state of `actorMut`**;
+- a `mutH` binding can not be captured by any literal: a `down#(key, e)` with the hygienic key inside a `|>`, `.match`, `.thenDo` or `? {}` literal is rejected, and the shape that is accepted is the one under **Using the key and the state of `actorMut`**;
 - the hygienic state takes only `iso` and `imm` values: a key `by#e .close` is a `read K` and, with `by` an identity, the element itself; keeping it while the element flows on `mut` reads what the stage after may be mutating. This one refusal gives the fences their single core method (`allToAll`) and splits `distinct` from `distinctMut`;
 - a `mut` lambda passed to `Repr.mutate` may capture `mut` bindings, and the inner entity still can not leave through them: `acc.add(c.get)` compiles and `acc.add(c)` does not;
-- no Fearless code can stop a call at a `down.push#`, so a rule that did so was not a semantics, and the call completes;
+- no Fearless code can stop a call at a `down#`, so a rule that did so was not a semantics, and the call completes;
 - a fence that runs its lambda as it receives the elements (**for and forEach**) is making speculative calls, whose exceptions are held like any other.
 - an empty literal `{}` where a `ToFlow` is expected is an instance of `ToFlow` itself, which is sealed and has no body: the empty branch of `filter` names its type, `?[mut List[E]]`;
 - the methods of `KeyElemMapper` are `imm`, so `mapping` takes it `imm`, not `read`;
