@@ -27,6 +27,10 @@ fearlessManager.longLivedMessages is a LongLivedMap held in memory; fearlessMana
 The 'child process' of a Compile holds the lock of the fearless project of that Compile in the folder locks while the Project$compile of that Compile runs.
 At the end of each Story, fearlessManager closes each connection that no Message of fearlessManager.queue, no Message of fearlessManager.followers and no Story that has not ended keeps.
 An answer on a connection that is closed at the other end is lost.
+A 'reconcile' of Projects is one call of fearlessManager$reconcile(Projects).
+fearlessManager goes on with fearlessManager.queue while a reconcile runs.
+At most one reconcile runs at a time.
+A reconcile that starts while another reconcile runs waits for the end of that reconcile.
 
 Text:
 Design principles:
@@ -35,6 +39,7 @@ Design principles:
 
 Grammar:
 ProjectsInfo ::= Infos.list(Project1 .. Projectn)
+Projects ::= "{}" | "{" Project0 "," .. "," Projectn "}"
 TypeNames ::= TypeName1 .. TypeNamen
 TypeNameInfo ::= Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen))
 Project ::= Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(Kind), #"mounts", Mount, #"attenuators", Attenuator)
@@ -76,7 +81,7 @@ IconLines ::= IconLine1 .. IconLinen
 IconLine ::= (OSExtension->Base16)
 Openers ::= Opener1 .. Openern
 Opener ::= Base16 " " Message
-DirectMessage ::= "EditMetadata " Info | "Metadata" | "Names" | "Terminate " Base16 | "Follow Full(" ProjectName " " Base16 ")" | "Changes" | "DeleteCache Full(" ProjectName " " Base16 ")" | "RefreshCache" | "Openers " Base16 | "Extensions" | "Packages Full(" ProjectName " " Base16 ")" | "PackageInfo Full(" ProjectName " " Base16 ") " PackageName | "Quit"
+DirectMessage ::= "EditMetadata " Info | "Metadata" | "Names" | "Terminate " Base16 | "Follow Full(" ProjectName " " Base16 ")" | "Changes" | "DeleteCache Full(" ProjectName " " Base16 ")" | "RefreshCache" | "Packages Full(" ProjectName " " Base16 ")" | "PackageInfo Full(" ProjectName " " Base16 ") " PackageName | "Quit"
 
 Well formedness:
 in LongLivedMap: Base161 .. Base16n are disjoint
@@ -148,6 +153,9 @@ Notation: Message.needsDelegation where:
 Notation: ProjectsInfo.get(Base16) ≝ Project where:
 - Project in ProjectsInfo
 - Project.#"path" = Infos.msg(Base16.taggedText)
+
+Notation: Project in ProjectsInfo.projects where:
+- Project in ProjectsInfo
 
 Notation: TaggedText in ProjectsInfo.paths where:
 - _Project[#"path"=Infos.msg(TaggedText)] in ProjectsInfo
@@ -241,18 +249,20 @@ B fact not(os$currentDesk().nameIsCurrent(fearlessManager.names,ProjectName,Base
 C action fearlessManager.queue= "\tRefreshCache\n" fearlessManager.queue
 D error #messageErrorNameNotAssociatedWithBase16
 
-Signature: fearlessManager$claimedExtensions ends with value OSExtensions
+Signature: fearlessManager$claimedExtensions(Projects) ends with value OSExtensions
 
-Define OSExtension in fearlessManager$claimedExtensions:
-A fact Project in fearlessManager.projectsInfo
+Define OSExtension in fearlessManager$claimedExtensions(Projects):
+A fact Project in Projects
 B fact Project.#"kind" = Infos.msg(#"code")
 C action propagate frontend$claims(Project$fearless_out.infos,OSExtension) ends with value _TypeName _TypeNames
 
-Notation: Opener.info ≝ Infos.map(#"icon", Infos.msg(Base16), #"message", Infos.msg(Str)) where:
-- Opener = Base16 " " Message
-- Str.typed = Message.typed
-
 Signature: fearlessManager$openers(Base16) ends with value Openers
+
+Define Base16'' " " "Register " Base16' in fearlessManager$openers(Base16):
+A fact TypedStr is the name of the file at Base16.
+B fact TypedStr = _ProjectName.typed ".fearless"
+C fact Base16' encodes the path of the folder that holds that file.
+D action propagate fearlessManager$assetFile(#"base.IconsFearless") ends with value Base16''
 
 Define Base16'' " " "Run Full(" ProjectName " " Base16 ") " TypeName " " Base16' in fearlessManager$openers(Base16'):
 A fact fearlessManager.projectsInfo.get(Base16) = Project
@@ -309,6 +319,15 @@ A fact Base16.taggedText = TaggedText
 B if TaggedText in fearlessManager.projectsInfo.paths, return "EditMetadata " fearlessManager.projectsInfo
 C fact TaggedText not in fearlessManager.projectsInfo.paths
 D action return "EditMetadata " fearlessManager.projectsInfo[+=Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(#"idle"), #"mounts", Infos.map(), #"attenuators", Infos.map())]
+
+Define fearlessManager$delegate("Open " Base16):
+A action propagate fearlessManager$openers(Base16) ends with value _Base16 " " Message
+B action return Message
+
+Define fearlessManager$delegate("Open " Base16):
+A action propagate fearlessManager$openers(Base16) ends with value Opener1 .. Openern
+B fact n = 0
+C error #messageErrorNoMainOpensTheFile
 
 Define fearlessManager$delegate("Forget " Base16):
 A action propagate[#messageErrorBase16NotAssociatedWithAnyRegisteredProject] fearlessManager.projectsInfo.get(Base16) = Project
@@ -445,19 +464,13 @@ A fact the file projects.info does not hold an Info serialized.
 B action fearlessManager.queue= fearlessManager.defaultQueue fearlessManager.queue
 
 Define fearlessManager$removeCachesOfAnotherVersion():
-A action propagate os$sharedFolder() ends with value DeskPath
-B action fearlessManager takes the lock of the file fearlessAssociations.lock of the folder at DeskPath, and creates that file when that folder has no such file
-C fact TaggedText encodes the path of the program fearlessOnClick in the folder of the currently running fearlessManager.
-D fact (#"fearless"->TaggedText) in os.holders
-E action fearlessManager deletes the file fearlessAssociations.lock
+A fact TaggedText encodes the path of the program fearlessMessage in the folder of the currently running fearlessManager.
+B fact (#"fearless"->TaggedText) in os.holders
 
 Define fearlessManager$removeCachesOfAnotherVersion():
-A action propagate os$sharedFolder() ends with value DeskPath
-B action fearlessManager takes the lock of the file fearlessAssociations.lock of the folder at DeskPath, and creates that file when that folder has no such file
-C fact TaggedText encodes the path of the program fearlessOnClick in the folder of the currently running fearlessManager.
-D fact (#"fearless"->TaggedText) not in os.holders
-E action fearlessManager deletes the file fearlessAssociations.lock
-F action fearlessManager removes the folder .fearless_out of each fearless project at a path of fearlessManager.projectsInfo.paths
+A fact TaggedText encodes the path of the program fearlessMessage in the folder of the currently running fearlessManager.
+B fact (#"fearless"->TaggedText) not in os.holders
+C action fearlessManager removes the folder .fearless_out of each fearless project at a path of fearlessManager.projectsInfo.paths
 
 Define fearlessManager$serve():
 A fact fearlessManager holds the lock of no_manager.lock.
@@ -469,7 +482,7 @@ E action fearlessManager listens for connections on the loopback address, on the
 //later: the operating system associates the extension .fearless with one version of fearlessManager, and only that version runs.
 F action fearlessManager renames candidate_manager.lock to "single_manager_at_" Port ".lock"
 G after fearlessManager is the 'single' manager.
-H action propagate fearlessManager$startReconcile()
+H action propagate fearlessManager$startReconcile({})
 
 Signature: fearlessManager$takenExtensions ends with value OSExtensions
 
@@ -500,9 +513,44 @@ Define os$createShortcut(DeskPath,ValidSegment):
 A fact the folder at DeskPath holds nothing with the name ValidSegment.
 B action create the file ValidSegment directly inside that folder, with content "\n"
 
-Define fearlessManager$startReconcile():
-A action propagate fearlessManager$assetFile(#"base.IconsConflict") ends with value Base16
-B action start the program fearlessOnClick from the same folder of the currently running 'single' manager, with the two arguments "Reconcile" and Base16.typed
+Define fearlessManager$show(Error):
+A fact fearlessManager runs with no screen
+
+Define fearlessManager$show(Error):
+A fact not(fearlessManager runs with no screen)
+B action fearlessManager shows Error in a dialog, and goes on without waiting for the person
+
+Define fearlessManager$quitCopy(TaggedText):
+A action fearlessManager starts the program TaggedText with the one argument "Quit"
+B after that program ends.
+
+Signature: fearlessManager$reconcile(Projects)//the person is asked only about extensions that Projects claim
+
+Define fearlessManager$reconcile(Projects):
+A fact TaggedText encodes the path of the program fearlessMessage in the folder of the currently running fearlessManager.
+B action propagate forall TaggedText' in reconciliator.otherCopies(TaggedText), fearlessManager$quitCopy(TaggedText')
+C action propagate fearlessManager$claimedExtensions(fearlessManager.projectsInfo.projects) ends with value OSExtension1 .. OSExtensionn
+D action propagate fearlessManager$claimedExtensions(Projects) ends with value OSExtensions
+E action propagate reconciliator$reconcile(TaggedText,(#"fearless"->fearlessManager$assetFile(#"base.IconsFearless")) (OSExtension1->fearlessManager$iconFile(OSExtension1)) .. (OSExtensionn->fearlessManager$iconFile(OSExtensionn)),OSExtensions)
+
+Define fearlessManager$startReconcile(Projects):
+A action fearlessManager starts a reconcile of Projects, and goes on without waiting for the end of that reconcile
+
+Story:
+A event a reconcile of Projects starts.
+B action try fearlessManager$reconcile(Projects) ends with done
+
+Story:
+A event a reconcile of Projects starts.
+B action try fearlessManager$reconcile(Projects) ends with error #fileAssociationsErrorNoOpener
+C event a program that reacts to a (double) click on a file starts.
+D action propagate fearlessManager$startReconcile(Projects)
+
+Story:
+A event a reconcile of Projects starts.
+B action try fearlessManager$reconcile(Projects) ends with error Error
+C fact Error != #fileAssociationsErrorNoOpener
+D action propagate fearlessManager$show(Error)
 
 Story:
 A event fearlessManager starts.
@@ -574,12 +622,11 @@ E action fearlessManager answers word("Refused\n") Error
 Story:
 A fact fearlessManager.queue = "\t" "EditMetadata " Info "\n" Queue
 B action fearlessManager.queue= Queue
-C fact fearlessManager.projectsInfo.paths = TaggedTexts
+C fact fearlessManager.projectsInfo = ProjectsInfo
 D action try fearlessManager$editMetadata(Info) ends with done
-E action fearlessManager removes the folder .fearless_out of each fearless project at a path of fearlessManager.projectsInfo.paths ∖ TaggedTexts
+E action fearlessManager removes the folder .fearless_out of each fearless project at a path of fearlessManager.projectsInfo.paths ∖ ProjectsInfo.paths
 F action fearlessManager answers word("Applied\n")
-G if TaggedTexts ∖ fearlessManager.projectsInfo.paths != {}, return fearlessManager$startReconcile()
-H fact TaggedTexts ∖ fearlessManager.projectsInfo.paths = {}
+G action propagate fearlessManager$startReconcile(fearlessManager.projectsInfo.projects ∖ ProjectsInfo.projects)
 
 Story:
 A fact fearlessManager.queue = "\t" "EditMetadata " Info "\n" Queue
@@ -655,29 +702,20 @@ C action try fearlessManager$deleteCache(ProjectName,Base16) ends with error Err
 D action fearlessManager answers word("Refused\n") Error
 
 Story:
-A fact fearlessManager.queue = "\t" "Openers " Base16 "\n" Queue
+A fact fearlessManager.queue = "\t" "Open " Base16 "\n" Queue
 B action fearlessManager.queue= Queue
-C fact fearlessManager$openers(Base16) ends with value Opener1 .. Openern
-D action fearlessManager answers word("Applied\n") followed by Infos.list(Opener1.info .. Openern.info) serialized
+C fact fearlessManager$openers(Base16) ends with value Opener0 .. Openern
+D fact 1 <= n
+E fact Opener0 = Base160 " " Message0 .. Openern = Base16n " " Messagen
+F action fearlessManager shows Message0 .. Messagen in a dialog, each Messagei with the image in the file at the path that Base16i encodes
+G event the person picks Messagei in that dialog.
+H action fearlessManager.queue= fearlessManager.queue "\t" Messagei "\n"
+//later: what a person sees after a "Register " Base16 that is applied
 
 Story:
-A fact fearlessManager.queue = "\t" "Openers " Base16 "\n" Queue
-B action fearlessManager.queue= Queue
-C fact fearlessManager$openers(Base16) ends with error Error
-D action fearlessManager answers word("Refused\n") Error
-
-Story:
-A fact fearlessManager.queue = "\tExtensions\n" Queue
-B action fearlessManager.queue= Queue
-C fact fearlessManager$claimedExtensions ends with value OSExtension1 .. OSExtensionn
-D fact OSExtension'1 .. OSExtension'm = OSExtension1 .. OSExtensionn #"fearless"
-E action propagate fearlessManager answers word("Applied\n") followed by Infos.map(OSExtension'1, Infos.msg(fearlessManager$iconFile(OSExtension'1)) .. OSExtension'm, Infos.msg(fearlessManager$iconFile(OSExtension'm))) serialized
-
-Story:
-A fact fearlessManager.queue = "\tExtensions\n" Queue
-B action fearlessManager.queue= Queue
-C fact fearlessManager$claimedExtensions ends with error Error
-D action fearlessManager answers word("Refused\n") Error
+A event fearlessManager answers word("Refused\n") Error on a connection.
+B fact the Message that arrived on that connection is "Open " _Base16
+C action propagate fearlessManager$show(Error)
 
 Story:
 A fact fearlessManager.queue = "\tRefreshCache\n" Queue
@@ -702,13 +740,14 @@ Story:
 A fact fearlessManager.queue = "\tQuit\n" Queue
 B fact fearlessManager.longLivedMessages = {}
 C fact every story that starts with a LongLivedMessage added to fearlessManager.longLivedMessages has ended.
-D action fearlessManager renames "single_manager_at_" Port ".lock" to no_manager.lock, when the folder at the 'manager path' holds that file
-E action fearlessManager stops listening for connections
-F fact Queue = "\t" Message1 "\n" .. "\t" Messagen "\n"
-G action fearlessManager answers word("Refused\n") #internalErrorManagerIsQuitting to each of Message1 .. Messagen
-H action fearlessManager.queue= ""
-I action fearlessManager answers word("Applied\n")
-J action fearlessManager ends
+D fact every reconcile has ended.
+E action fearlessManager renames "single_manager_at_" Port ".lock" to no_manager.lock, when the folder at the 'manager path' holds that file
+F action fearlessManager stops listening for connections
+G fact Queue = "\t" Message1 "\n" .. "\t" Messagen "\n"
+H action fearlessManager answers word("Refused\n") #internalErrorManagerIsQuitting to each of Message1 .. Messagen
+I action fearlessManager.queue= ""
+J action fearlessManager answers word("Applied\n")
+K action fearlessManager ends
 
 Story:
 A fact fearlessManager.queue = "\t" LongLivedMessage "\n" Queue
@@ -738,7 +777,7 @@ C fact Base16 not in dom(fearlessManager.longLivedMessages).
 D action fearlessManager answers word("Terminated\n") to each follower of Base16
 E action propagate fearlessManager$chooseExtensions(os$currentDesk(),fearlessManager.projectsInfo.get(Base16))
 F action propagate fearlessManager$createShortcuts(fearlessManager.projectsInfo.get(Base16))
-G action propagate fearlessManager$startReconcile()
+G action propagate fearlessManager$startReconcile({fearlessManager.projectsInfo.get(Base16)})
 
 Story:
 A fact (Base16->"Compile Full(" ProjectName " " Base16 ")") is added to fearlessManager.longLivedMessages.
@@ -833,7 +872,7 @@ D after that "Changes" is not answered word("Changed\n").
 
 Implementation notes:
 A Str is a Fearless string literal.
-Each Message of fearlessManager.queue and of fearlessManager.followers keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns keeps the connection of the Message it comes from; a Terminate Message that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that Terminate Message is sent; a "RefreshCache" that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that "RefreshCache" is sent; a "Quit" that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that "Quit" is sent; a Message of fearlessManager.defaultQueue keeps no connection, and no answer to that Message is sent; fearlessManager answers a Message on that connection.
+Each Message of fearlessManager.queue and of fearlessManager.followers keeps the connection that the Message arrived on; a Message that fearlessManager$delegate returns, or that the person picks in a dialog, keeps the connection of the Message it comes from; a Terminate Message that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that Terminate Message is sent; a "RefreshCache" that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that "RefreshCache" is sent; a "Quit" that fearlessManager adds to fearlessManager.queue keeps no connection, and no answer to that "Quit" is sent; a Message of fearlessManager.defaultQueue keeps no connection, and no answer to that Message is sent; fearlessManager answers a Message on that connection.
 An implementation can find os$checkFolderTimeChangesAt(TaggedText) in any way that gives the right answer for the file system of TaggedText. An implementation could find it by doing it: note the modification time of a folder, wait until the clock of that file system is after that time, add a file to that folder, and read the modification time again.
 The 'manager path' is chosen by the implementation, and can differ between operating systems: each version of fearlessManager has its own managerFolder, and a copy of fearlessManager at another path has its own managerFolder.
 The lock of a LockFile can be any lock of the desk with two properties: the OS releases the lock when the process ends, however the process ends, and the lock follows the file when the file is renamed.

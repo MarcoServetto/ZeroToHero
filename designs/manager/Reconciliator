@@ -3,7 +3,9 @@ The Reconciliator makes the desk start one program when a person opens a file wi
 A 'program' is named by the TaggedText that encodes the path of that program.
 os.holders is a Holders: (OSExtension->TaggedText) is in os.holders exactly while the desk starts the program TaggedText when a person opens a file with the extension OSExtension, for example with a double click.
 The desk, a person and every program can change os.holders at any moment.
-A program is 'named fearlessOnClick' when the last segment of the path of that program is "fearlessOnClick", or "fearlessOnClick" followed by the extension that the desk gives to programs.
+fileAssociations is the library of the folder designs/file_associations.
+FamilyId, Extension, IconAssociations, Path, Objective, os$associated and #fileAssociationsErrorRefused are defined in that folder.
+The Reconciliator changes the desk only with calls of fileAssociations.
 
 Grammar:
 OSExtensions ::= OSExtension1 .. OSExtensionn
@@ -14,50 +16,59 @@ Well formedness:
 in OSExtensions: if OSExtensions = OSExtension1 .. OSExtensionn, then OSExtension1 .. OSExtensionn are disjoint
 in Holders: if Holders = (OSExtension1->_) .. (OSExtensionn->_), then OSExtension1 .. OSExtensionn are disjoint
 
-Signature: reconciliator$checkPersonAllows(OSExtension,TaggedText)//holds when the person, asked, lets the program that reconciles open the files with the extension OSExtension in place of the program TaggedText
+Notation: reconciliator.familyId ≝ FamilyId where:
+- FamilyId = fileAssociations.familyId(#"fearless")
 
-Signature: reconciliator$allowed(OSExtensions) ends with value OSExtensions'//the extensions of OSExtensions that the program that reconciles can take
+Notation: TaggedText' in reconciliator.otherCopies(TaggedText) where:
+- os$associated(reconciliator.familyId,(fileAssociations.extension(#"fearless")->Path,_),_)
+- TaggedText' and Path encode the same path
+- TaggedText' != TaggedText
 
-Define OSExtension in reconciliator$allowed(OSExtensions):
-A fact OSExtension in OSExtensions
-B fact (OSExtension->_) not in os.holders
+Notation: (OSExtension->Base16).objective(TaggedText) ≝ Objective where:
+- Objective = (fileAssociations.extension(OSExtension)->Path,Path')
+- Path and TaggedText encode the same path
+- Path' and Base16 encode the same path
 
-Define OSExtension in reconciliator$allowed(OSExtensions):
-A fact OSExtension in OSExtensions
-B fact (OSExtension->TaggedText) in os.holders
-C fact TaggedText is named fearlessOnClick.
+Notation: Objective in IconLines.silent(TaggedText) where:
+- (OSExtension->Base16) in IconLines
+- OSExtension.typed = _FearlessExtension
+- Objective = (OSExtension->Base16).objective(TaggedText)
 
-Define OSExtension in reconciliator$allowed(OSExtensions):
-A fact OSExtension in OSExtensions
-B fact (OSExtension->TaggedText) in os.holders
-C fact TaggedText is not named fearlessOnClick.
-D fact not(OSExtension.typed = _FearlessExtension).
-E fact reconciliator$checkPersonAllows(OSExtension,TaggedText)
+Notation: Objective in IconLines.silent(TaggedText) where:
+- (OSExtension->Base16) in IconLines
+- os$associated(reconciliator.familyId,(fileAssociations.extension(OSExtension)->_,_),_)
+- Objective = (OSExtension->Base16).objective(TaggedText)
 
-Define OSExtension in reconciliator$allowed(OSExtensions):
-A fact OSExtension in OSExtensions
-B fact OSExtension.typed = _FearlessExtension.
+Notation: Objective in IconLines.asked(TaggedText,OSExtensions) where:
+- (OSExtension->Base16) in IconLines
+- OSExtension in OSExtensions
+- Objective = (OSExtension->Base16).objective(TaggedText)
+- Objective not in IconLines.silent(TaggedText)
 
-Signature: os$setIcon(OSExtension,TaggedText)//the desk is changed so that the desk shows the image in the file at the path that TaggedText encodes as the icon of the files with the extension OSExtension
+Notation: Extension in IconAssociations.unclaimed(OSExtensions) where:
+- (reconciliator.familyId,(Extension->_,_),_) in IconAssociations
+- forall OSExtension in OSExtensions, Extension != fileAssociations.extension(OSExtension)
 
-Signature: os$sharedFolder() ends with value DeskPath//one folder that every program started by the same person can write, the same folder for every program; each desk defines it
+Signature: reconciliator$ask(Objective)//when the person says no, the desk stays as it is
 
-Notation: OSExtension in Holders.heldBy(TaggedText) where:
-- (OSExtension->TaggedText) in Holders
+Define reconciliator$ask(Objective):
+A action try fileAssociations$setExtensions(reconciliator.familyId,,Objective) ends with done
 
-Define reconciliator$reconcile(TaggedText,IconLines,Base16):
-A action propagate os$sharedFolder() ends with value DeskPath
-B action the program that reconciles takes the lock of the file fearlessAssociations.lock of the folder at DeskPath, and creates that file when that folder has no such file
-C fact reconciliator$allowed(dom(IconLines)) ends with value OSExtension1 .. OSExtensionn
-D action the desk is changed so that (OSExtension1->TaggedText) .. (OSExtensionn->TaggedText) are in os.holders; the Holder of every other OSExtension stays as it is
-E fact (OSExtension1->Base161) in IconLines .. (OSExtensionn->Base16n) in IconLines
-F action propagate os$setIcon(OSExtension1,Base161) .. os$setIcon(OSExtensionn,Base16n)
-G action propagate forall OSExtension in os.holders.heldBy(TaggedText) ∖ dom(IconLines), os$setIcon(OSExtension,Base16)
-H action the program that reconciles deletes the file fearlessAssociations.lock
+Define reconciliator$ask(Objective):
+A action try fileAssociations$setExtensions(reconciliator.familyId,,Objective) ends with error #fileAssociationsErrorRefused
+
+Define reconciliator$ask(Objective):
+A action try fileAssociations$setExtensions(reconciliator.familyId,,Objective) ends with error Error
+B fact Error != #fileAssociationsErrorRefused
+C error Error
+
+Signature: reconciliator$reconcile(TaggedText,IconLines,OSExtensions)//the person is asked only about OSExtensions
+
+Define reconciliator$reconcile(TaggedText,IconLines,OSExtensions):
+A action propagate fileAssociations$associations ends with value IconAssociations
+B action propagate fileAssociations$releaseExtensions(reconciliator.familyId,IconAssociations.unclaimed(dom(IconLines)))
+C action propagate fileAssociations$setExtensions(reconciliator.familyId,IconLines.silent(TaggedText),)
+D action propagate forall Objective in IconLines.asked(TaggedText,OSExtensions), reconciliator$ask(Objective)
 
 Implementation notes:
-os.holders is the name of this design for what each desk has in its own form: the program that the desk starts for an extension, for a type of file or for a kind of document. An implementation can read os.holders, and can make line D of Define reconciliator$reconcile true, in any way that works on that desk.
-An implementation can create whatever that desk needs for line D and for line F: settings, files, and programs of its own. For example, on macOS the desk gives a file to an application that declares the extension of that file, and the application of TaggedText can not be changed after it is made: an implementation could make an application of its own that declares the extensions and starts TaggedText.
-On a desk where one setting covers several extensions, line D can change the Holder of an OSExtension that line D does not name: on macOS, taking "htm" could take "html". An implementation can look for a way that changes fewer of those Holders.
-The lock of fearlessAssociations.lock is a lock as the lock of a LockFile of FearlessManager: the desk releases the lock when the process ends, however the process ends.
-A program deletes fearlessAssociations.lock only while holding the lock of that file. A program that takes the lock and then finds that the folder no longer has that file starts line B again.
+An implementation can read os.holders with fileAssociations$associations.
