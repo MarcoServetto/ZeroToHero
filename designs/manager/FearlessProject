@@ -3,6 +3,7 @@ This design assumes that the modification time of a folder changes when a file o
 //later: a fearless project at a path where that assumption does not hold is refused when it is registered: on Windows, FAT32 and exFAT. A later version can accept such a fearless project by recording a hash of every input, or when the fearless project holds only zip files at its top level.
 In an info file, each "Shortcut" claim and each "OpenWith" claim of a main has an extension.
 A claim whose extension is "" is 'unchosen'.
+The folder .fearless_out of a fearless project is 'of this version' when compileStart is the only file directly inside that folder with a name that starts with "compile_start_".
 A running main of a fearless project writes its logs in the folder logs of the folder .out of that fearless project.
 A call of a method frontend$.. ends with error #frontendErrorInfoFileIsNotValid when one of the info files that the call takes is not the info file of a package.
 
@@ -76,6 +77,10 @@ Signature: frontend$chooseExtensions(Content,OSExtensions) ends with value Conte
 //The extension of an "OpenWith" claim is of form "ffile" ℕ.typed.
 //ℕ is the smallest number where that extension is not in OSExtensions, and no claim already has that extension.
 
+Signature: fearlessManager.version ≝ TypedStr//the version of Fearless, for example "0_001"; two releases of Fearless have two different versions
+
+Notation: compileStart ≝ "compile_start_" fearlessManager.version ".txt"
+
 Signature: fearlessManager.infoBase ≝ Content//the info file of the package "base", which comes with fearlessManager
 
 Signature: Project$claimIconFile(TypeName,OSExtension) ends with value Base16//the path of a file that holds the image of the claim of the main TypeName on the extension OSExtension, as the info files of Project record that claim
@@ -119,7 +124,7 @@ Signature: Desk.time(Id) ≝ Time//the modification time of the folder Id; each 
 
 Notation: Desk.changedAfter(DeskPaths,Time) ≝ DeskPaths.filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time)
 
-Signature: Project$fearless_out ends with value FearlessOut//the files directly inside the folder .fearless_out of Project.base16 at that moment, each with its name, its modification time and its content; no file when Project.base16 has no folder .fearless_out
+Signature: Project$fearless_out ends with value FearlessOut//the files directly inside the folder .fearless_out of Project.base16 at that moment, each with its name, its modification time and its content; no file when the folder .fearless_out of Project is not of this version
 
 Notation: FearlessOut.time(TypedStr) ≝ Time where:
 - (TypedStr->Time,_) in FearlessOut
@@ -169,11 +174,11 @@ A fact (TypedStr->_) in Project$fearless_out
 B action delete the file TypedStr directly inside the folder .fearless_out of Project.base16
 
 Notation: FearlessOut.noPathAfterStart(Desk,Project) where:
-- Desk.changedAfter(Desk.checkedPaths(Project),FearlessOut.time("compile_start.txt")) = {}
+- Desk.changedAfter(Desk.checkedPaths(Project),FearlessOut.time(compileStart)) = {}
 
 Notation: FearlessOut.compileEnded where:
 - ("last_compile_result.txt"->_) in FearlessOut
-- FearlessOut.time("last_compile_result.txt") > FearlessOut.time("compile_start.txt")
+- FearlessOut.time("last_compile_result.txt") > FearlessOut.time(compileStart)
 
 Notation: FearlessOut.upToDate(Desk,Project) where:
 - FearlessOut.noPathAfterStart(Desk,Project)
@@ -187,10 +192,10 @@ Notation: FearlessOut.state(Desk,Project) ≝ #"upToDate" where:
 - FearlessOut.upToDate(Desk,Project)
 
 Notation: FearlessOut.state(Desk,Project) ≝ #"notCompiled" where:
-- ("compile_start.txt"->_) not in FearlessOut
+- (compileStart->_) not in FearlessOut
 
 Notation: FearlessOut.state(Desk,Project) ≝ #"changed" where:
-- ("compile_start.txt"->_) in FearlessOut
+- (compileStart->_) in FearlessOut
 - not(FearlessOut.noPathAfterStart(Desk,Project))
 
 Notation: FearlessOut.state(Desk,Project) ≝ #"compileNotEnded" where:
@@ -239,13 +244,14 @@ A fact Project$fearless_out.upToDate(os$currentDesk(),Project)
 Define Project$compile:
 A fact not(Project$fearless_out.upToDate(os$currentDesk(),Project))
 B action create the folder .out and the folder logs of the folder .out, each when Project.base16 has no such folder
-C action propagate Project$fearless_out+= ("compile_start.txt"->"\n")
-D action propagate wait until os$clock(Project.base16) > Project$fearless_out.time("compile_start.txt")
-E action propagate[#fearlessProjectErrorPathTimeIsInTheFuture] Project$fearless_out.noPathAfterStart(os$currentDesk(),Project)
-F action propagate[#fearlessProjectErrorIsNotWellShaped] os$currentDesk().wellShaped(Project.base16.taggedText)
-G action propagate Project$compileCode(os$currentDesk())
-H fact Project.#"kind" = Infos.msg(Kind)
-I action propagate Project$fearless_out+= ("last_compile_result.txt"->"Accepted " Kind.typed)
+C action delete everything directly inside the folder .fearless_out of Project.base16 when that folder is not of this version
+D action propagate Project$fearless_out+= (compileStart->"\n")
+E action propagate wait until os$clock(Project.base16) > Project$fearless_out.time(compileStart)
+F action propagate[#fearlessProjectErrorPathTimeIsInTheFuture] Project$fearless_out.noPathAfterStart(os$currentDesk(),Project)
+G action propagate[#fearlessProjectErrorIsNotWellShaped] os$currentDesk().wellShaped(Project.base16.taggedText)
+H action propagate Project$compileCode(os$currentDesk())
+I fact Project.#"kind" = Infos.msg(Kind)
+J action propagate Project$fearless_out+= ("last_compile_result.txt"->"Accepted " Kind.typed)
 
 Define Project$compileCode(Desk):
 A fact Project.#"kind" != Infos.msg(#"code")
@@ -261,7 +267,7 @@ G action propagate Project$compilePackage(Desk,PackageName1) .. Project$compileP
 
 Define Project$cleanup(Desk):
 A fact Desk.packages(Project) = PackageName1 .. PackageNamen
-B action delete everything directly inside the folder .fearless_out of Project.base16, except the files "compile_start.txt" and "last_compile_result.txt", and the files info(PackageNamei), jar(PackageNamei), html(PackageNamei), txt(PackageNamei) and unfinished(PackageNamei) for i in 1..n
+B action delete everything directly inside the folder .fearless_out of Project.base16, except the files compileStart and "last_compile_result.txt", and the files info(PackageNamei), jar(PackageNamei), html(PackageNamei), txt(PackageNamei) and unfinished(PackageNamei) for i in 1..n
 
 Notation: Desk.packages(Project) ≝ PackageName1 .. PackageNamen where:
 - PackageName1 .. PackageNamen are each PackageName where Desk.files(Project,PackageName) is not empty, ordered by Desk.rank(Project,PackageName), then by PackageName.typed
