@@ -42,9 +42,12 @@ ProjectsInfo ::= Infos.list(Project1 .. Projectn)
 Projects ::= "{}" | "{" Project0 "," .. "," Projectn "}"
 TypeNames ::= TypeName1 .. TypeNamen
 TypeNameInfo ::= Infos.list(Infos.msg(TypeName1) .. Infos.msg(TypeNamen))
-Project ::= Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(Kind), #"mounts", Mount, #"attenuators", Attenuator)
+Project ::= Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(Kind), #"mounts", Mount, #"attenuators", Attenuator, #"chosen", Chosen)
 Mount ::= Infos.map(TypeName1, Infos.msg(ProjectName1) .. TypeNamen, Infos.msg(ProjectNamen))
 Attenuator ::= Infos.map(TypeName1, TypeNameInfo1 .. TypeNamen, TypeNameInfon)
+Chosen ::= Infos.map(ClaimName1, Infos.msg(OSExtension1) .. ClaimNamen, Infos.msg(OSExtensionn))//the extensions that fearlessManager chose for the claims of a fearless project
+ClaimName ::= Str
+TypedClaimName ::= TypedTypeName " Shortcut " TypedNat | TypedTypeName " OpenWith " TypedNat
 Kind ::= #"idle" | #"code" | #"data"
 ProjectName ::= Str
 TypedProjectName ::= NameStart NamePart1 .. NamePartn
@@ -91,6 +94,7 @@ in ProjectsInfo: Project1.#"path" .. Projectn.#"path" are disjoint
 in ProjectName: ProjectName.typed = _TypedProjectName
 in TypedProjectName: TypedProjectName ".fearless" = _ValidSegment
 in TypeName: TypeName.typed = _TypedTypeName
+in ClaimName: ClaimName.typed = _TypedClaimName
 in SegmentBase: if SegmentBase = NameStart NamePart1 .. NamePartn, then n <= 190
 in OSExtension: OSExtension.typed = _TypedOSExtension
 in OSExtensions: if OSExtensions = OSExtension1 .. OSExtensionn, then OSExtension1 .. OSExtensionn are disjoint
@@ -256,7 +260,7 @@ Signature: fearlessManager$claimedExtensions(Projects) ends with value OSExtensi
 Define OSExtension in fearlessManager$claimedExtensions(Projects):
 A fact Project in Projects
 B fact Project.#"kind" = Infos.msg(#"code")
-C action propagate frontend$claims(Project$fearless_out.infos,OSExtension) ends with value _TypeName _TypeNames
+C action propagate frontend$claims(Project$fearless_out.infos,Project.#"chosen",OSExtension) ends with value _TypeName _TypeNames
 
 Signature: fearlessManager$openers(Base16) ends with value Openers
 
@@ -269,7 +273,7 @@ D action propagate fearlessManager$assetFile(#"base.IconsFearless") ends with va
 Define Base16'' " " "Run Full(" ProjectName " " Base16 ") " TypeName " " Base16' in fearlessManager$openers(Base16'):
 A fact fearlessManager.projectsInfo.get(Base16) = Project
 B fact Project.#"kind" = Infos.msg(#"code")
-C action propagate frontend$claims(Project$fearless_out.infos,Base16'.extension) ends with value TypeNames
+C action propagate frontend$claims(Project$fearless_out.infos,Project.#"chosen",Base16'.extension) ends with value TypeNames
 D fact TypeName in TypeNames
 E fact (Base16.taggedText->ProjectName) in fearlessManager.names
 F action propagate Project$claimIconFile(TypeName,Base16'.extension) ends with value Base16''
@@ -320,7 +324,7 @@ Define fearlessManager$delegate("Register " Base16):
 A fact Base16.taggedText = TaggedText
 B if TaggedText in fearlessManager.projectsInfo.paths, return "EditMetadata " fearlessManager.projectsInfo
 C fact TaggedText not in fearlessManager.projectsInfo.paths
-D action return "EditMetadata " fearlessManager.projectsInfo[+=Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(#"idle"), #"mounts", Infos.map(), #"attenuators", Infos.map())]
+D action return "EditMetadata " fearlessManager.projectsInfo[+=Infos.map(#"path", Infos.msg(TaggedText), #"kind", Infos.msg(#"idle"), #"mounts", Infos.map(), #"attenuators", Infos.map(), #"chosen", Infos.map())]
 
 Define fearlessManager$delegate("Open " Base16):
 A action propagate fearlessManager$openers(Base16) ends with value _Base16 " " Message
@@ -480,21 +484,22 @@ Signature: fearlessManager$takenExtensions ends with value OSExtensions
 
 Define OSExtension in fearlessManager$takenExtensions:
 A fact Project in fearlessManager.projectsInfo
-B action propagate frontend$claims(Project$fearless_out.infos,OSExtension) ends with value _TypeName _TypeNames
+B action propagate frontend$claims(Project$fearless_out.infos,Project.#"chosen",OSExtension) ends with value _TypeName _TypeNames
 
-Define fearlessManager$chooseExtensions(Desk,Project):
-A fact Desk.packages(Project) = PackageName1 .. PackageNamen
-B action propagate fearlessManager$chooseExtensions(Project,PackageName1) .. fearlessManager$chooseExtensions(Project,PackageNamen)
+Define OSExtension in fearlessManager$takenExtensions:
+A fact Project in fearlessManager.projectsInfo
+B fact (_->Infos.msg(OSExtension)) in Project.#"chosen"
 
-Define fearlessManager$chooseExtensions(Project,PackageName):
+Define fearlessManager$chooseExtensions(Project):
 A action propagate fearlessManager$takenExtensions ends with value OSExtensions
-B action propagate frontend$chooseExtensions(Project$fearless_out.info(PackageName),OSExtensions) ends with value Content
-C action propagate Project$fearless_out+= (info(PackageName)->Content)
+B action propagate frontend$chooseExtensions(Project$fearless_out.infos,Project.#"chosen",OSExtensions) ends with value Chosen
+C action fearlessManager.projectsInfo= fearlessManager.projectsInfo[Project=Project[#"chosen"=Chosen]]
+D action fearlessManager replaces projects.info with fearlessManager.projectsInfo serialized
 
 Signature: os$shortcutsFolder(Project) ends with value DeskPath//the folder where a person finds a new shortcut file: the desktop of that person on a desk that has one, otherwise the folder that holds the folder of Project
 
 Define fearlessManager$createShortcuts(Project):
-A action propagate frontend$shortcutNames(Project$fearless_out.infos) ends with value ValidSegment1 .. ValidSegmentn
+A action propagate frontend$shortcutNames(Project$fearless_out.infos,Project.#"chosen") ends with value ValidSegment1 .. ValidSegmentn
 B action propagate os$shortcutsFolder(Project) ends with value DeskPath
 C action propagate os$createShortcut(DeskPath,ValidSegment1) .. os$createShortcut(DeskPath,ValidSegmentn)
 
@@ -771,7 +776,7 @@ A fact (Base16->"Compile Full(" ProjectName " " Base16 ")") is added to fearless
 B fact the 'child process' of that compile, fearlessManager.projectsInfo.get(Base16)$compile, ends with done, and produces no output.
 C fact Base16 not in dom(fearlessManager.longLivedMessages).
 D action fearlessManager answers word("Terminated\n") to each follower of Base16
-E action propagate fearlessManager$chooseExtensions(os$currentDesk(),fearlessManager.projectsInfo.get(Base16))
+E action propagate fearlessManager$chooseExtensions(fearlessManager.projectsInfo.get(Base16))
 F action propagate fearlessManager$createShortcuts(fearlessManager.projectsInfo.get(Base16))
 G action propagate fearlessManager$startReconcile({fearlessManager.projectsInfo.get(Base16)})
 

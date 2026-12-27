@@ -1,8 +1,12 @@
 Text:
 This design assumes that the modification time of a folder changes when a file or a folder is added to, removed from or renamed in that folder.
 //later: a fearless project at a path where that assumption does not hold is refused when it is registered: on Windows, FAT32 and exFAT. A later version can accept such a fearless project by recording a hash of every input, or when the fearless project holds only zip files at its top level.
-In an info file, each "Shortcut" claim and each "OpenWith" claim of a main has an extension.
-A claim whose extension is "" is 'unchosen'.
+A "Shortcut" claim or an "OpenWith" claim of a main is 'unnamed' when the source names no extension for that claim.
+The ClaimName of an unnamed "Shortcut" claim is the main, " Shortcut ", and the position of that claim among the unnamed "Shortcut" claims of that main.
+The ClaimName of an unnamed "OpenWith" claim is the main, " OpenWith ", and the position of that claim among the unnamed "OpenWith" claims of that main.
+The first position is 1.
+The extension of an unnamed claim is the extension that Chosen maps the ClaimName of that claim to.
+An unnamed claim has no extension when Chosen does not map the ClaimName of that claim.
 The folder .fearless_out of a fearless project is 'of this version' when compileStart is the only file directly inside that folder with a name that starts with "compile_start_".
 A running main of a fearless project writes its logs in the folder logs of the folder .out of that fearless project.
 A call of a method frontend$.. ends with error #frontendErrorInfoFileIsNotValid when one of the info files that the call takes is not the info file of a package.
@@ -57,25 +61,19 @@ Signature: frontend$attenuators(Contents) ends with value TypeNames//the types t
 
 Signature: frontend$dataTypes(Contents) ends with value TypeNames//the types that the info files Contents declare as needing mounted data
 
-Signature: frontend$claims(Contents,OSExtension) ends with value TypeNames//the mains that the info files Contents declare as opening the files with the extension OSExtension
+Signature: frontend$claims(Contents,Chosen,OSExtension) ends with value TypeNames//the mains that the info files Contents declare as opening the files with the extension OSExtension
 
-Signature: frontend$shortcutNames(Contents) ends with value ValidSegment1 .. ValidSegmentm
+Signature: frontend$shortcutNames(Contents,Chosen) ends with value ValidSegment1 .. ValidSegmentm
 //Contents are the info files of a Project.
 //The result is the names to give to the new shortcut files of that Project.
 
-Signature: frontend$carryChosen(Content,Content') ends with value Content''
-//Content and Content' are two info files.
-//A claim of Content 'matches' a claim of Content' when the two claims have the same main and the same icon, and are both "Shortcut" claims or both "OpenWith" claims.
-//Content'' is Content where each unchosen claim has the extension of its matching claim.
-//An unchosen claim stays unchosen when it has no matching claim, or when its matching claim is unchosen.
-
-Signature: frontend$chooseExtensions(Content,OSExtensions) ends with value Content'
-//Content is an info file.
-//Content' is Content where each unchosen claim has an extension.
-//The unchosen claims get an extension one at a time, in the order of Content.
+Signature: frontend$chooseExtensions(Contents,Chosen,OSExtensions) ends with value Chosen'
+//Contents are the info files of a Project.
+//Chosen' is Chosen with one more entry for each unnamed claim of Contents that has no extension.
+//The entries are added one at a time, in the order of Contents.
 //The extension of a "Shortcut" claim is of form "fapp" ℕ.typed.
 //The extension of an "OpenWith" claim is of form "ffile" ℕ.typed.
-//ℕ is the smallest number where that extension is not in OSExtensions, and no claim already has that extension.
+//ℕ is the smallest number where that extension is not in OSExtensions, and no earlier entry has that extension.
 
 Signature: fearlessManager.version ≝ TypedStr//the version of Fearless, for example "0_001"; two releases of Fearless have two different versions
 
@@ -317,7 +315,7 @@ E action propagate Project$fearless_out-= jar(PackageName1) .. Project$fearless_
 F fact frontend.compile(PackageName,Desk.files(Project,PackageName),Desk.rankFiles(Project),Project$fearless_out.lowerInfos(Desk.lower(Project,PackageName))) = CompileResult
 G action propagate[#fearlessProjectErrorPackageDoesNotCompile] CompileResult = ("info"->Content1) ("jar"->Content2) ("html"->Content3) ("txt"->Content4)
 H action propagate[#fearlessProjectErrorIconIsNotAnImage] frontend.checkIcons(Content1,Desk.fearlessFiles(Project))
-I action propagate Project$fearless_out+= (info(PackageName)->Project$withChosen(PackageName,Content1))
+I action propagate Project$fearless_out+= (info(PackageName)->Content1)
 J action propagate Project$fearless_out+= (html(PackageName)->Content3)
 K action propagate Project$fearless_out+= (txt(PackageName)->Content4)
 L action propagate Project$fearless_out+= (jar(PackageName)->Content2)
@@ -326,14 +324,6 @@ N action propagate os$currentDesk() ends with value Desk'
 O action propagate[#fearlessProjectErrorFilesChangedDuringCompile] Project$fearless_out.noPathAfterStart(Desk',Project)
 P action propagate Project$fearless_out-= unfinished(PackageName)
 
-Define Project$withChosen(PackageName,Content):
-A fact (info(PackageName)->_) not in Project$fearless_out
-B action return Content
-
-Define Project$withChosen(PackageName,Content):
-A fact (info(PackageName)->_) in Project$fearless_out
-B action propagate return frontend$carryChosen(Content,Project$fearless_out.info(PackageName))
-
 Implementation notes:
 For a File of a folder, Desk.time(File) is the modification time that the desk gives; Desk.time(Id) is the modification time that the desk gives for that folder.
 frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$fearless_out.info(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the info file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName.
@@ -341,17 +331,16 @@ The path of a file inside a zip file, as fearless code sees that file, is the pa
 A program that reads the folder .fearless_out never finds a file of that folder written in part. An implementation could write the content to a new file of that folder, then rename that new file.
 The name that frontend$shortcutNames gives for a "Shortcut" claim is the file name of the main of that claim, then ".", then the extension of that claim. The file name of a main is what the method fileNameOfType of Commons/src/tools/Fs.java gives for the simple name of that main.
 An info file can map each main to two lists: the "Shortcut" claims of that main and the "OpenWith" claims of that main.
-A claim can be six strings: the type of the icon, the path of the image file, the zip files on the way to that image, the path of that image inside the innermost zip file, the extension that the source names, and the extension of the claim.
-The last two strings are "q" and "q" when the source names the extension "q".
-The last two strings are "" and "fapp810" when the source names no extension and "fapp810" is chosen.
-The last two strings are "" and "" for an unchosen claim.
-In the example below, the main col.Again has two "Shortcut" claims and one "OpenWith" claim. The second "Shortcut" claim is unchosen.
+A claim can be five strings: the type of the icon, the path of the image file, the zip files on the way to that image, the path of that image inside the innermost zip file, and the extension that the source names.
+The last string is "" for an unnamed claim.
+In the example below, the main col.Again has two unnamed "Shortcut" claims, and one "OpenWith" claim that names the extension "q".
 "col.Again": [
   [
-    ["col.IconsFoo", "_col/icons/foo.png", "", "", "", "fapp810"],
-    ["col.IconsBar", "_col/icons/bar.png", "", "", "", ""]
+    ["col.IconsFoo", "_col/icons/foo.png", "", "", ""],
+    ["col.IconsBar", "_col/icons/bar.png", "", "", ""]
   ],
   [
-    ["col.IconsFoo", "_col/icons/foo.png", "", "", "q", "q"]
+    ["col.IconsFoo", "_col/icons/foo.png", "", "", "q"]
   ]
 ]
+The Chosen of that example can be Infos.map(#"col.Again Shortcut 1", Infos.msg(#"fapp0"), #"col.Again Shortcut 2", Infos.msg(#"fapp1")).
