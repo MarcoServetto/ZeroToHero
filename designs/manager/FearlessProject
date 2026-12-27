@@ -3,6 +3,7 @@ This design assumes that the modification time of a folder changes when a file o
 //later: a fearless project at a path where that assumption does not hold is refused when it is registered: on Windows, FAT32 and exFAT. A later version can accept such a fearless project by recording a hash of every input, or when the fearless project holds only zip files at its top level.
 In an info file, each "Shortcut" claim and each "OpenWith" claim of a main has an extension.
 A claim whose extension is "" is 'unchosen'.
+The 'cache folder' of a fearless project is the folder "v" fearlessManager.version of the folder .fearless_out of that fearless project.
 A running main of a fearless project writes its logs in the folder logs of the folder .out of that fearless project.
 A call of a method frontend$.. ends with error #frontendErrorInfoFileIsNotValid when one of the info files that the call takes is not the info file of a package.
 
@@ -76,6 +77,8 @@ Signature: frontend$chooseExtensions(Content,OSExtensions) ends with value Conte
 //The extension of an "OpenWith" claim is of form "ffile" ℕ.typed.
 //ℕ is the smallest number where that extension is not in OSExtensions, and no claim already has that extension.
 
+Signature: fearlessManager.version ≝ TypedStr//the version of Fearless, for example "0_001"; two releases of Fearless have two different versions
+
 Signature: fearlessManager.infoBase ≝ Content//the info file of the package "base", which comes with fearlessManager
 
 Signature: Project$claimIconFile(TypeName,OSExtension) ends with value Base16//the path of a file that holds the image of the claim of the main TypeName on the extension OSExtension, as the info files of Project record that claim
@@ -119,7 +122,7 @@ Signature: Desk.time(Id) ≝ Time//the modification time of the folder Id; each 
 
 Notation: Desk.changedAfter(DeskPaths,Time) ≝ DeskPaths.filter(DeskPath->Desk.time(Desk.at(DeskPath)) > Time)
 
-Signature: Project$fearless_out ends with value FearlessOut//the files directly inside the folder .fearless_out of Project.base16 at that moment, each with its name, its modification time and its content; no file when Project.base16 has no folder .fearless_out
+Signature: Project$fearless_out ends with value FearlessOut//the files directly inside the cache folder of Project at that moment, each with its name, its modification time and its content; no file when Project has no cache folder
 
 Notation: FearlessOut.time(TypedStr) ≝ Time where:
 - (TypedStr->Time,_) in FearlessOut
@@ -157,8 +160,8 @@ Notation: (FearlessPath->Content) in Desk.fearlessFiles(Project) where:
 - FearlessPath is the path of that file as fearless code sees that file
 
 Define Project$fearless_out+= (TypedStr->Content):
-A action create the folder .fearless_out when Project.base16 has no folder .fearless_out
-B action write the file TypedStr directly inside the folder .fearless_out of Project.base16, with content Content
+A action create the cache folder of Project when Project has no cache folder
+B action write the file TypedStr directly inside the cache folder of Project, with content Content
 C after the file TypedStr has a new modification time.
 
 Define Project$fearless_out-= TypedStr:
@@ -166,7 +169,7 @@ A fact (TypedStr->_) not in Project$fearless_out
 
 Define Project$fearless_out-= TypedStr:
 A fact (TypedStr->_) in Project$fearless_out
-B action delete the file TypedStr directly inside the folder .fearless_out of Project.base16
+B action delete the file TypedStr directly inside the cache folder of Project
 
 Notation: FearlessOut.noPathAfterStart(Desk,Project) where:
 - Desk.changedAfter(Desk.checkedPaths(Project),FearlessOut.time("compile_start.txt")) = {}
@@ -239,7 +242,7 @@ A fact Project$fearless_out.upToDate(os$currentDesk(),Project)
 Define Project$compile:
 A fact not(Project$fearless_out.upToDate(os$currentDesk(),Project))
 B action create the folder .out and the folder logs of the folder .out, each when Project.base16 has no such folder
-C action propagate Project$fearless_out+= ("compile_start.txt"->fearlessManager.version)
+C action propagate Project$fearless_out+= ("compile_start.txt"->"\n")
 D action propagate wait until os$clock(Project.base16) > Project$fearless_out.time("compile_start.txt")
 E action propagate[#fearlessProjectErrorPathTimeIsInTheFuture] Project$fearless_out.noPathAfterStart(os$currentDesk(),Project)
 F action propagate[#fearlessProjectErrorIsNotWellShaped] os$currentDesk().wellShaped(Project.base16.taggedText)
@@ -261,7 +264,7 @@ G action propagate Project$compilePackage(Desk,PackageName1) .. Project$compileP
 
 Define Project$cleanup(Desk):
 A fact Desk.packages(Project) = PackageName1 .. PackageNamen
-B action delete everything directly inside the folder .fearless_out of Project.base16, except the files "compile_start.txt" and "last_compile_result.txt", and the files info(PackageNamei), jar(PackageNamei), html(PackageNamei), txt(PackageNamei) and unfinished(PackageNamei) for i in 1..n
+B action delete everything directly inside the cache folder of Project, except the files "compile_start.txt" and "last_compile_result.txt", and the files info(PackageNamei), jar(PackageNamei), html(PackageNamei), txt(PackageNamei) and unfinished(PackageNamei) for i in 1..n
 
 Notation: Desk.packages(Project) ≝ PackageName1 .. PackageNamen where:
 - PackageName1 .. PackageNamen are each PackageName where Desk.files(Project,PackageName) is not empty, ordered by Desk.rank(Project,PackageName), then by PackageName.typed
@@ -332,7 +335,7 @@ Implementation notes:
 For a File of a folder, Desk.time(File) is the modification time that the desk gives; Desk.time(Id) is the modification time that the desk gives for that folder.
 frontend$checkMapsUnchanged(PackageName,Desk.rankFiles(Project),Project$fearless_out.info(PackageName)) is undefined also when the packages of lower rank than PackageName are not the packages that the info file of PackageName records: a package whose rank changes, or a package of lower rank that is added or removed, is a change of the maps of PackageName.
 The path of a file inside a zip file, as fearless code sees that file, is the path that the method fearPath() of Coordinator/src/realSourceOracle/ZipEntry.java gives. The comment at the top of ZipEntry.java gives the encoding by example.
-A program that reads the folder .fearless_out never finds a file of that folder written in part. An implementation could write the content to a new file of that folder, then rename that new file.
+A program that reads the cache folder never finds a file of that folder written in part. An implementation could write the content to a new file of that folder, then rename that new file.
 The name that frontend$shortcutNames gives for a "Shortcut" claim is the file name of the main of that claim, then ".", then the extension of that claim. The file name of a main is what the method fileNameOfType of Commons/src/tools/Fs.java gives for the simple name of that main.
 An info file can map each main to two lists: the "Shortcut" claims of that main and the "OpenWith" claims of that main.
 A claim can be six strings: the type of the icon, the path of the image file, the zip files on the way to that image, the path of that image inside the innermost zip file, the extension that the source names, and the extension of the claim.
