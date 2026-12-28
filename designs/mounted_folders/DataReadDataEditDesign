@@ -102,13 +102,36 @@ D The call returns only `notes2.txt`.
 
 ## Processes of a running main
 
-`CapProcess.start` evaluates another main of the same program in a new 'process', and returns at once a `RunningMain`: an `imm` object naming that 'process'.
-The 'result' of a 'process' is the `Info` that its main returns; the 'result' of a main that returns `Void` is the empty `Info`.
-`CapProcess.terminate(process, info)` ends the 'process', and `info` is the 'result' of that 'process'; it does nothing when the 'process' has already ended.
-A 'process' whose main throws an error ends with that error, and has no 'result'.
-A 'process' that ends before its main ends, and not by `.terminate`, ends with a non deterministic error.
-A 'process' also ends when the 'process' that started it ends.
-A program waits for the end of a 'process' only with `.locked`, `.lockedUpTo` and `.book` (see Locks of data projects).
+A 'process' is a running main, of this program or of another one.
+A main can start another main of the same program in a new 'process', and wait for its result:
+```
+Upper: InfoMain{sys, arg -> Infos.msg(arg.getMsg.upper)}
+
+Caller: Main{sys -> Block#
+  .let w= {sys.process.start(Upper, Infos.msg "hello", {})}                           //{}: no attenuators
+  .let text= {sys.locked(Lists#(w), {}, {}, {infos -> infos.get(0).getMsg})}
+  .return{sys.out.println(text)} //HELLO
+  }
+```
+`.start` returns at once.
+`w` is a `RunningMain`: an `imm` object that names the new 'process'; no other 'process' can name w.
+`.locked` waits until w has ended, then runs its lambda; `infos` holds one `Info` for each 'process' of the first list, in the order of that list.
+`sys.process.start(m, {})` starts a `Main`, that has no argument and returns `Void`.
+
+```
+w ends because                          sys.locked(Lists#(w), ..)
+its main returns i                      runs the lambda, with i in infos
+its main returns Void                   runs the lambda, with the empty Info in infos
+of sys.process.terminate(w, i)          runs the lambda, with i in infos
+its main throws an error                throws that error
+of something outside the program        throws a non deterministic error
+```
+`.terminate` returns when w has ended; on a 'process' that has already ended it does nothing: the 'process' keeps its `Info` or its error.
+Each `.locked` with w in its list gives the same `Info` or throws the same error.
+An error of w that nobody waits for is lost.
+
+When a main ends, in any way, the 'processes' that it started with `.start` are ended too.
+w has ended only when every 'process' that w started with `.start` has ended.
 
 ## Locks of data projects
 
@@ -118,32 +141,8 @@ Any number of 'read locks' of a data project are held at the same time; the 'edi
 An 'operation' is a call of a method of `CapDataRead` or `CapDataEdit`, or a read of the `CapInputCursorNode` that `.read` gave.
 Each 'operation' holds the lock from its start to its end: a 'read lock' for `.paths` and for the reads, the 'edit lock' for a write and for a delete.
 An 'operation' that can not take the lock waits until it can.
-
-`sys.locked(processes, reads, edits, f)`, a `mut` method of `System`, does these steps:
-- it waits until every 'process' of `processes` has ended, one at a time, in the order of `processes`;
-- it takes a 'read lock' of the data project mounted on each DataRead type of `reads` and the 'edit lock' of the data project mounted on each DataEdit type of `edits`;
-- it evaluates `f` with the list of the 'results' of `processes`, in the order of `processes`;
-- it releases every lock, also when `f` throws an error, and returns what `f` returns.
-When some 'processes' of `processes` ended with an error, `.locked` throws the error of the first of them, takes no lock and does not evaluate `f`.
-`sys.locked(reads, edits, f)` is `.locked` with no `processes`, and its `f` has no parameter.
-`sys.lockedUpTo(time, processes, reads, edits, f)` is `.locked`, but it returns an empty `Opt`, holding no lock and without evaluating `f`, when `f` can not start before `time` has passed.
-A data project named more than once, through several types or in both lists, is locked once: with the 'edit lock' when one of its types is in `edits`.
-`.locked` takes its locks all together, when no other 'process' holds an incompatible lock of any of those data projects; while it waits, it holds none of them.
-The locks of a 'process' are not locks of the 'processes' that it starts.
-An 'operation' of `f` on a data project of `reads` or `edits` waits for no lock of that `.locked`; two 'operations' of `f` on one data project hold that data project as two 'operations' outside any `.locked` do.
-These are deterministic errors of a 'process' in which `f` runs:
-- a write or a delete on a data project only in `reads`;
-- an 'operation' on a data project not in `reads` or `edits`;
-- a `.locked` or a `.lockedUpTo`;
-- a call of `.run` or `.openWithOrShortcut` of `CapManager` (see Messages from a running main in ControllersDesign).
+When several 'processes' wait for a lock, any of them can be the next one that takes it.
 ```
-A (greet.DiaryEdit->diary) in hello.mounts, with greet.DiaryEdit a DataEdit type.
-B (earth.Pub->diary) in world.mounts.
-C The main greet.Writer of hello evaluates `sys.locked(edits: greet.DiaryEdit, f)`.
-D `f` calls `sys.manager.run(world)`.
-E The call is a deterministic error of greet.Writer, and the manager receives no `Run`.
-F One may expect a refusal of the manager, as for a 'busy' project; but an 'operation' of world on diary would wait for the 'edit lock' that `f` holds, while `f` waits for the end of the 'mains chain' of world.
-
 A (greet.Diary->diary) in hello.mounts.
 B Two stages of a parallel flow of a main of hello read diary at the same moment.
 C The first stage holds a 'read lock' of diary.
@@ -151,44 +150,106 @@ D The second stage takes and releases a 'read lock' of diary.
 E An 'operation' of a main of world asking for the 'edit lock' of diary waits until the first stage releases its 'read lock'.
 ```
 
+Between two 'operations' another 'process' can take the lock; `.locked` holds the locks for a whole lambda:
+```
+sys.locked(Lists#(w1, w2), Lists#(Pub), Lists#(Diary), {infos -> ..}) //processes, reads, edits
+sys.locked(Lists#(Pub), Lists#(Diary), {..})                          //the same with no processes, and no parameter
+```
+The first call does these steps:
+- it waits until w1 has ended, then until w2 has ended;
+- when w1 or w2 ended with an error, it throws that error, of the first in the list, and stops here;
+- it takes a 'read lock' of Pub and the 'edit lock' of Diary at the same moment, and while it waits for that moment it holds none of them;
+- it runs the lambda, releases the locks, also when the lambda throws an error, and returns what the lambda returns.
+What the lambda wrote before an error stays written.
+
+A data project named more than once, through several types or in both lists, is locked once: with the 'edit lock' when one of its types is in the edits.
+
+`.lockedUpTo` does the same steps, but gives up when the lambda can not start within a time:
+```
+sys.lockedUpTo(Duration.seconds 0, Lists#(w), {}, Lists#(Diary), {infos -> infos.get(0)}) //0: only if the lambda can start now
+```
+It returns `.some` with what the lambda returns, or `.empty` when it gave up.
+With two 'processes' in the list, when the first ended with an error and the second still runs at the end of the time, the result is `.empty`.
+
+### Inside the lambda of .locked and of .lockedUpTo
+
+PubEdit is a DataEdit type, mounted on the same data project as Pub.
+In the lambda of `sys.locked(Lists#(Pub), Lists#(Diary), {..})`:
+```
+sys.dataRead(PubEdit).paths({})                     ok: what counts is the data project, not the type that names it
+sys.dataEdit(PubEdit).delete(Lists#("a.txt"))       error: that data project is only in the reads
+sys.dataRead(Notes).paths({})                       error: that data project is in no list
+sys.process.start(Upper, Infos.msg "a", {})         ok: the new process has none of the locks of this lambda
+sys.manager.run("world", "a.Main")                  ok: it does not wait for the end of a.Main
+sys.locked({}, Lists#(Diary), {..})                 error, also for .lockedUpTo
+cursor.await, .awaitUpTo                            error, for a cursor of sys.manager.follow or .changes: the followed program could wait for Diary
+```
+Each error is a deterministic error, also when no other 'process' uses those data projects.
+The 'operations' of one lambda on the same data project, for example of a parallel flow, still take turns: two reads run together, a write or a delete runs alone.
+
 ### Book
 
-`sys.book(process)`, a `mut` method of `System`, waits for a 'process' while `f` runs.
-A `.book` while no `f` runs is a deterministic error.
-
-The 'blocked process' of a 'process' w is:
-- w, when w waits for a lock; w 'asks for' every lock of the 'operation', `.locked` or `.lockedUpTo` that waits;
-- otherwise, when w waits in a `.locked` or `.lockedUpTo` for the end of a 'process' v, the 'blocked process' of v, if any;
-- otherwise none.
-
-`.book` waits until the 'process' has ended or has a 'blocked process', and returns one of:
-- 'ended', with the 'result' of the 'process'; when the 'process' ended with an error, `.book` throws that error;
-- 'booked', when the `.locked` that evaluates `f` holds every lock that the 'blocked process' 'asks for', in the same mode or as the 'edit lock', and no other 'booked' 'process' of that `.locked` 'asks for' an incompatible lock;
-- 'not booked', in every other case.
-
-When a `.locked` releases its locks, the 'blocked process' of each 'booked' 'process' takes every lock that it 'asks for', before any other 'process' takes one of them.
-A 'process' is no more 'booked' when it is terminated, or when the `time` of its `.lockedUpTo` has passed.
+`sys.book(w)` waits for w inside the lambda of a `.locked` or `.lockedUpTo`; everywhere else it is a deterministic error.
 ```
-A `f` holds the 'edit lock' of notes, starts the 'process' w of the main Formatter with the text of notes, and calls `sys.book(w)`.
-B Formatter uses no data project, and returns the new text.
-C `.book` returns 'ended' with the new text, and `f` writes the new text in notes.
-D No other 'process' changed notes between the read and the write of `f`.
+sys.locked({}, Lists#(Diary), {Block#
+  .let old= {sys.dataRead(Diary).read(Lists#("a.txt")).readStr(StrCleaners.utf8)}
+  .let w= {sys.process.start(Upper, Infos.msg(old), {})}
+  .return{sys.book(w).match{
+    .ended i -> sys.dataEdit(Diary).writeStrAsciiUtf8Latin1(Lists#("a.txt"), i.getMsg); //nobody edited Diary after the read
+    .booked -> Error.msg "never: Upper waits for nothing";
+    .notBooked -> Error.msg "never: Upper waits for nothing";
+    }}
+  })
+```
+`.book` waits until w has ended or is 'stuck'.
+w is 'stuck' in one of these cases, also when another thread of w still runs:
+- w waits for locks that other 'processes' hold: of an 'operation', or all the locks of a `.locked` or `.lockedUpTo`;
+- w waits for another program, in `.await` or `.awaitUpTo` of a cursor of `sys.manager.follow` or `.changes`;
+- w waits in a `.locked` or `.lockedUpTo` for a 'process' v of its list, and v is 'stuck'.
+A `.lockedUpTo` that gave up counts as one that still waits, until the lambda of a `.locked` or `.lockedUpTo` of w starts: so a w that tries again and again is 'stuck' too.
+The 'last process' of a 'stuck' w is the 'last process' of v in the third case, and w itself in the other two.
 
-A `f` holds the 'edit lock' of diary, and calls `sys.book(w)`.
-B The main of w evaluates a `.locked` that edits diary.
-C `.book` returns 'booked', and `f` ends.
-D w takes the 'edit lock' of diary; a 'process' of another program that was waiting for diary before w still waits.
+`.book` returns:
+- `.ended`, with the `Info` of w; it throws the error of w when w ended with an error;
+- `.booked`, when all these hold:
+  - the 'last process' is waiting for locks now, not in a `.lockedUpTo` that gave up;
+  - I hold each of those locks, in the same mode or as the 'edit lock';
+  - none of those locks is booked, in an incompatible mode, for another 'process';
+- `.notBooked`, when w is 'stuck' in any other way.
+When several threads of w are 'stuck', `.booked` needs this for each of them.
 
-A The main a holds the 'edit lock' of diary and calls `.book` on its 'process' w, that edits notes.
-B At the same time the main b holds the 'edit lock' of notes and calls `.book` on its 'process' v, that edits diary.
-C Both calls of `.book` return 'not booked'.
-D a and b leave their `.locked`, then w edits notes and v edits diary.
+While I hold a 'read lock' of Pub and the 'edit lock' of Diary:
+```
+w                                                                   sys.book(w)
+waits to edit Diary, also when I booked w before                    .booked
+waits to read Diary, and I booked a w2 that reads Diary             .booked: both will read together
+waits for .locked({}, Lists#(Diary, Notes), ..)                     .notBooked, also when nobody holds Notes
+waits to edit Pub                                                   .notBooked: others can hold a read lock of Pub
+waits for .locked(Lists#(v1, v2), ..), v1 computes, v2 is stuck     waits: w waits for v1 first
+waits for .locked(Lists#(v), {}, Lists#(Notes), ..), v waits to edit Diary    .booked, for v
+tries .lockedUpTo(Duration.seconds 0, Lists#(v), ..) in a loop, v waits to edit Diary    .booked, for v
+is in sys.book(v)                                                   waits: that .book returns as soon as v is stuck
+tries .lockedUpTo(Duration.seconds 0, {}, {}, Lists#(Diary), ..) in a loop    .notBooked
+```
 
-A The main a holds the 'edit lock' of diary and calls `.book` on its 'process' w.
-B w holds the 'edit lock' of music and calls `.book` on its 'process' v, that edits diary.
-C The `.book` of w returns 'not booked', w leaves its `.locked` and waits for the end of v with another `.locked`.
-D The `.book` of a returns 'booked': the 'blocked process' of w is v.
-E a leaves its `.locked`, v edits diary and ends, then w goes on.
+After `.booked`, when my `.locked` releases the locks, the 'last process' takes all the locks that it waits for, before any 'process' takes an incompatible lock.
+The booking ends when the 'last process' is ended, when its `.lockedUpTo` gives up, or when my 'process' is ended.
+```
+.let w= {sys.process.start(Save, i, {})}
+.let b= {sys.locked({}, Lists#(Diary), {sys.book(w)})} //.booked: Save edits Diary
+.let r= {sys.locked(Lists#(w), {}, {}, {infos -> infos.get(0)})} //without this wait my main could end, and end w before its edit
+```
+
+After `.notBooked`, w can go on while my lambda still runs.
+The answer can depend on other 'processes': a w that reads Notes and returns gives `.ended`, or `.notBooked` when one of them holds the 'edit lock' of Notes at that moment.
+To wait for a w that gave `.notBooked`, leave the lambda: two mains can need that of each other.
+```
+my process                              w                  another main                            v
+sys.locked({}, Lists#(Diary), {                            sys.locked({}, Lists#(Notes), {
+                                        waits to edit Notes                                        waits to edit Diary
+  sys.book(w) //.notBooked                                   sys.book(v) //.notBooked
+  })                                                         })
+                                        edits Notes                                                edits Diary
 ```
 
 An edit leaves each 'file' as before the edit or as after the edit, also when the main ends during the edit.
@@ -215,8 +276,8 @@ A process that takes the 'edit lock' deletes every `.<uuid>.tmp` of the root 'fs
 A lock is a lock of the operating system on the 'lock file' of the data project: a shared lock for a 'read lock', an exclusive lock for the 'edit lock'.
 The 'lock file' of a data project is `locks/<hash>.lock` in the manager folder, where `<hash>` is the SHA-256 of the `base16` (see Info files in ControllersDesign) of the absolute path of the 'fsFolder' of the data project, in hexadecimal.
 `.locked` can try its locks one after the other, and when one of them is held by another 'process', release those that it took, wait for that one, and try all of them again.
-A 'process' can write in a file of `locks` named after that 'process', before it waits, the locks that it 'asks for' or the 'process' whose end it waits for, and delete that file after the wait and before it releases a lock.
-`.book` can follow those files from its 'process' to the 'blocked process': the locks that the 'blocked process' 'asks for' are up to date when this `.locked` holds all of them.
-A `.locked` can write the name of the 'blocked process' of a 'booked' 'process' in the 'lock file' before it releases the lock: any other 'process' that takes that lock releases it at once and waits, as long as the named 'process' runs and waits.
+A 'process' can write in a file of `locks` named after that 'process', before it waits, the locks or the 'process' that it waits for, and delete that file after the wait and before it releases a lock; the file of a `.lockedUpTo` that gave up stays, marked as such, until a lambda starts.
+`.book` can follow those files from its 'process' to the 'last process': the locks that the 'last process' waits for are up to date when this `.locked` holds all of them.
+A `.locked` can write the name of the 'last process' in the 'lock file' before it releases a booked lock: any other 'process' that takes that lock releases it at once and waits, as long as the named 'process' runs and waits.
 A process creates a missing 'lock file'.
 When the manager starts, the manager deletes every file of `locks` that is not the 'lock file' of a registered project nor the file of a running 'process', unless a process holds a lock of it.
