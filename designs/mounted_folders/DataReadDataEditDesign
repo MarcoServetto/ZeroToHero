@@ -30,18 +30,18 @@ broken(p, t -> n)  iff  one of these holds:
 
 ## Base
 
-`sys.dataRead(data)` gives a `CapDataRead` and `sys.dataEdit(data)` gives a `CapDataEdit`; each method of that capability acts on the data project mounted on the DataRead type named `data.name`, as Data projects of a running main says.
+`sys.sync.read(data)` gives a `CapDataRead` and `sys.sync.edit(data)` gives a `CapDataEdit`; each method of that capability acts on the data project mounted on the DataRead type named `data.name`, as Data projects of a running main says.
 
 Example:
 ```
 Diary: DataEdit{}
 Pub: DataRead{}
-ShowDiary: Main{ sys -> ... sys.dataEdit(Diary).read(List#(`y2026`, `today.txt`)) ... sys.dataRead(Pub).paths(List#) ... }
+ShowDiary: Main{ sys -> ... sys.sync.edit(Diary).read(List#(`y2026`, `today.txt`)) ... sys.sync.read(Pub).paths(List#) ... }
 ```
-`sys.dataRead(Pub)` gives the capability to read the data project mounted on `Pub`.
-`sys.dataEdit(Diary)` gives the capability to read and write the data project mounted on `Diary`.
-`sys.dataRead(Diary)` gives the capability to only read the data project mounted on `Diary`.
-`sys.dataEdit(Pub)` is a type error: `Pub` is not a DataEdit type.
+`sys.sync.read(Pub)` gives the capability to read the data project mounted on `Pub`.
+`sys.sync.edit(Diary)` gives the capability to read and write the data project mounted on `Diary`.
+`sys.sync.read(Diary)` gives the capability to only read the data project mounted on `Diary`.
+`sys.sync.edit(Pub)` is a type error: `Pub` is not a DataEdit type.
 
 The DataRead types of a code project are known when `Coordinator.check` gives `State.compiled`: the `.dataRead` and the `.dataEdit` of the `.manifest` of `State.compiled` (see CoordinatorDesign).
 The manifest of `base` lists no DataRead type.
@@ -89,40 +89,41 @@ A DataRead type with no data project given to the main, a root 'fsFolder' that c
 ```
 A (greet.Diary->diary) in hello.mounts.
 B The folder of diary holds diary.fearless, .notes.txt, y2026/today.txt and old.zip; old.zip holds y2025/today.txt and nothing else.
-C A main of hello calls sys.dataEdit(Diary).paths(List#) and gets `old` and `y2026`.
-D The main calls sys.dataEdit(Diary).paths(List#(`old`)) and gets `y2025`.
-E The main calls sys.dataEdit(Diary).delete(List#(`old`, `y2025`, `today.txt`)).
+C A main of hello calls sys.sync.edit(Diary).paths(List#) and gets `old` and `y2026`.
+D The main calls sys.sync.edit(Diary).paths(List#(`old`)) and gets `y2025`.
+E The main calls sys.sync.edit(Diary).delete(List#(`old`, `y2025`, `today.txt`)).
 F The folder of diary holds diary.fearless, .notes.txt and y2026/today.txt.
 
 A (greet.Diary->diary) in hello.mounts.
 B The folder of diary holds diary.fearless, sub/notes.fearless and sub/notes2.txt; diary is not 'invalid'.
-C A main of hello calls sys.dataEdit(Diary).paths(List#(`sub`)).
+C A main of hello calls sys.sync.edit(Diary).paths(List#(`sub`)).
 D The call returns only `notes2.txt`.
 ```
 
 ## Processes
 
+`sys.sync` is the capability of all that can make a 'process' wait for another one: the data projects, that the 'processes' share, and the 'processes' themselves.
 A 'process' is a running main.
 A 'process' can start any main of its code project in a new 'process', and wait for its result:
 ```
 Upper: InfoMain{sys, arg -> Infos.msg(arg.getMsg.upper)}
 
 Caller: Main{sys -> Block#
-  .let w= {sys.process.start(Upper, Infos.msg "hello", {})}                           //{}: no attenuators
-  .let text= {sys.locked(Lists#(w), {}, {}, {infos -> infos.get(0).getMsg})}
+  .let w= {sys.sync.start(Upper, Infos.msg "hello", {})}                              //{}: no attenuators
+  .let text= {sys.sync.locked(Lists#(w), {}, {}, {infos -> infos.get(0).getMsg})}
   .return{sys.out.println(text)} //HELLO
   }
 ```
 `.start` returns at once.
 `w` is a `RunningMain`: an `imm` object that names the new 'process'; no other 'process' can name w.
 `.locked` waits until w has ended, then runs its lambda; `infos` holds one `Info` for each 'process' of the first list, in the order of that list.
-`sys.process.start(m, {})` starts a `Main` m, that has no argument and returns `Void`.
+`sys.sync.start(m, {})` starts a `Main` m, that has no argument and returns `Void`.
 
 ```
-how w ends                              sys.locked(Lists#(w), ..)
+how w ends                              sys.sync.locked(Lists#(w), ..)
 its main returns i                      runs the lambda, with i in infos
 its main returns Void                   runs the lambda, with the empty Info in infos
-sys.process.terminate(w, i) ends w      runs the lambda, with i in infos
+sys.sync.terminate(w, i) ends w         runs the lambda, with i in infos
 its main throws an error                throws that error
 the operating system ends w             throws a non deterministic error
 ```
@@ -154,8 +155,8 @@ E An 'operation' of a main of world asking for the 'edit lock' of diary waits un
 
 Between two 'operations' another 'process' can take the lock; `.locked` holds the locks for a whole lambda:
 ```
-sys.locked(Lists#(w1, w2), Lists#(Music), Lists#(Diary), {infos -> ..}) //processes, reads, edits
-sys.locked(Lists#(Music), Lists#(Diary), {..})                          //the same with no processes, and no parameter
+sys.sync.locked(Lists#(w1, w2), Lists#(Music), Lists#(Diary), {infos -> ..}) //processes, reads, edits
+sys.sync.locked(Lists#(Music), Lists#(Diary), {..})                     //the same with no processes, and no parameter
 ```
 The first call does these steps:
 - it waits until w1 has ended, then until w2 has ended;
@@ -167,7 +168,7 @@ A data project named more than once, through several types or in both lists, is 
 
 `.lockedUpTo` does the same steps, but gives up when the lambda does not start within a time:
 ```
-sys.lockedUpTo(Duration.seconds 0, Lists#(w), {}, Lists#(Diary), {infos -> infos.get(0)}) //0: only if the lambda can start now
+sys.sync.lockedUpTo(Duration.seconds 0, Lists#(w), {}, Lists#(Diary), {infos -> infos.get(0)}) //0: only if the lambda can start now
 ```
 It returns `.some` with what the lambda returns, or `.empty` when it gave up.
 With two 'processes' in the list, when the first ended with an error and the second still runs at the end of the time, the result is `.empty`.
@@ -177,28 +178,28 @@ With two 'processes' in the list, when the first ended with an error and the sec
 Outside of the lambda an 'operation' takes its lock for a moment, and waits when it can not.
 Inside the lambda nothing takes a lock: a read needs that the lambda already holds a lock of that data project, a write or a delete that the lambda already holds its 'edit lock'.
 Everything that would need one more lock is a deterministic error, also when that lock is free: two 'processes' that each hold a lock and wait for the lock of the other would wait forever.
-In the lambda of `sys.locked(Lists#(Music), Lists#(Diary), {..})`:
+In the lambda of `sys.sync.locked(Lists#(Music), Lists#(Diary), {..})`:
 ```
-sys.dataRead(Music).paths({})                       ok
-sys.dataEdit(Diary).delete(Lists#("a.txt"))         ok
-sys.dataEdit(Music).delete(Lists#("a.txt"))         error: the lambda holds only a read lock of Music
-sys.dataRead(Notes).paths({})                       error: the lambda holds no lock of Notes
-sys.locked({}, Lists#(Diary), {..})                 error, also for .lockedUpTo
+sys.sync.read(Music).paths({})                      ok
+sys.sync.edit(Diary).delete(Lists#("a.txt"))        ok
+sys.sync.edit(Music).delete(Lists#("a.txt"))        error: the lambda holds only a read lock of Music
+sys.sync.read(Notes).paths({})                      error: the lambda holds no lock of Notes
+sys.sync.locked({}, Lists#(Diary), {..})            error, also for .lockedUpTo
 cursor#, .await, .awaitUpTo                         error, for a cursor of sys.manager.follow or .changes: the followed process could wait for Diary
-sys.process.start(Upper, Infos.msg "a", {})         ok: the new process has none of the locks of this lambda
+sys.sync.start(Upper, Infos.msg "a", {})            ok: the new process has none of the locks of this lambda
 sys.manager.run("world", "a.Main")                  ok: it does not wait for the end of a.Main
 ```
 The 'operations' of one lambda on the same data project, for example of a parallel flow, still take turns: two reads run together, a write or a delete runs alone.
 
 ### Book
 
-`sys.book(w)` waits for w inside the lambda of a `.locked` or `.lockedUpTo`; everywhere else it is a deterministic error.
+`sys.sync.book(w)` waits for w inside the lambda of a `.locked` or `.lockedUpTo`; everywhere else it is a deterministic error.
 ```
-sys.locked({}, Lists#(Diary), {Block#
-  .let old= {sys.dataRead(Diary).read(Lists#("a.txt")).readStr(StrCleaners.utf8)}
-  .let w= {sys.process.start(Upper, Infos.msg(old), {})}
-  .return{sys.book(w).match{
-    .ended i -> sys.dataEdit(Diary).writeStrAsciiUtf8Latin1(Lists#("a.txt"), i.getMsg); //nobody edited Diary after the read
+sys.sync.locked({}, Lists#(Diary), {Block#
+  .let old= {sys.sync.read(Diary).read(Lists#("a.txt")).readStr(StrCleaners.utf8)}
+  .let w= {sys.sync.start(Upper, Infos.msg(old), {})}
+  .return{sys.sync.book(w).match{
+    .ended i -> sys.sync.edit(Diary).writeStrAsciiUtf8Latin1(Lists#("a.txt"), i.getMsg); //nobody edited Diary after the read
     .booked -> Error.msg "never: Upper waits for nothing";
     .notBooked -> Error.msg "never: Upper waits for nothing";
     }}
@@ -223,7 +224,7 @@ The 'last process' of a 'stuck' w is the 'last process' of v in the third case, 
 
 While I hold a 'read lock' of Music and the 'edit lock' of Diary:
 ```
-w                                                                   sys.book(w)
+w                                                                   sys.sync.book(w)
 waits to edit Diary, also when I booked w before                    .booked
 waits to read Diary, and I booked a w2 that reads Diary             .booked: both will read together
 waits for .locked({}, Lists#(Diary, Notes), ..)                     .notBooked, also when nobody holds Notes
@@ -231,16 +232,16 @@ waits to edit Music                                                 .notBooked: 
 waits for .locked(Lists#(v1, v2), ..), v1 computes, v2 is stuck     waits: w waits for v1 first
 waits for .locked(Lists#(v), {}, Lists#(Notes), ..), v waits to edit Diary    .booked, for v
 tries .lockedUpTo(Duration.seconds 0, Lists#(v), ..) in a loop, v waits to edit Diary    .booked, for v
-is in sys.book(v)                                                   waits: that .book returns as soon as v is stuck
+is in sys.sync.book(v)                                              waits: that .book returns as soon as v is stuck
 tries .lockedUpTo(Duration.seconds 0, {}, {}, Lists#(Diary), ..) in a loop    .notBooked
 ```
 
 After `.booked`, when my `.locked` releases the locks, the 'last process' takes all the locks that it waits for, before any 'process' takes an incompatible lock.
 The booking ends when the 'last process' is ended, when its `.lockedUpTo` gives up, or when my 'process' is ended.
 ```
-.let w= {sys.process.start(Save, i, {})}
-.let b= {sys.locked({}, Lists#(Diary), {sys.book(w)})} //.booked: Save edits Diary
-.let r= {sys.locked(Lists#(w), {}, {}, {infos -> infos.get(0)})} //without this wait my process could end, and end w before its edit; so does an error in the lambda that my process does not catch
+.let w= {sys.sync.start(Save, i, {})}
+.let b= {sys.sync.locked({}, Lists#(Diary), {sys.sync.book(w)})} //.booked: Save edits Diary
+.let r= {sys.sync.locked(Lists#(w), {}, {}, {infos -> infos.get(0)})} //without this wait my process could end, and end w before its edit; so does an error in the lambda that my process does not catch
 ```
 
 After `.notBooked`, w can go on while my lambda still runs.
@@ -248,9 +249,9 @@ The answer can depend on other 'processes': a w that reads Notes and returns giv
 To wait for a w that gave `.notBooked`, leave the lambda: two 'processes' can need that of each other.
 ```
 my process                              w                  another process                         v
-sys.locked({}, Lists#(Diary), {                            sys.locked({}, Lists#(Notes), {
+sys.sync.locked({}, Lists#(Diary), {                       sys.sync.locked({}, Lists#(Notes), {
                                         waits to edit Notes                                        waits to edit Diary
-  sys.book(w) //.notBooked                                   sys.book(v) //.notBooked
+  sys.sync.book(w) //.notBooked                              sys.sync.book(v) //.notBooked
   })                                                         })
                                         edits Notes                                                edits Diary
 ```
