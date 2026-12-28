@@ -21,6 +21,7 @@ managerGui.description is a Description held in memory; managerGui.description s
 managerGui.outputs is an Outputs held in memory; managerGui.outputs starts as {}.
 managerGui.refused is an Errors held in memory; managerGui.refused starts empty.
 managerGui.asked is an Asked held in memory; managerGui.asked starts as "none".
+managerGui.typed is the TypedStr of the field where the person writes; managerGui.typed starts as #"".typed.
 managerGui.baseDocumentation is the Base16 that encodes the path of the file html(#"base") that comes with this Fearless.
 dom(Outputs) is the set of the keys of Outputs.
 dom(Attenuator) is the set of the keys of Attenuator.
@@ -41,7 +42,7 @@ Opened ::= Base16 | Url
 Url ::= Str
 Ask ::= ask(Caption, Message) | fill(Caption, Fill)
 Fill ::= "newProject" | "importZip"
-Asked ::= Ask | text(Caption) | edit(TypedStr) | "none"
+Asked ::= Ask | text(Caption) | "edit" | "none"
 Row ::= row(Caption, Buttons)
 Rows ::= [Row1 .. Rown]
 Tab ::= tab(Caption, Rows)
@@ -81,7 +82,6 @@ tab(Caption, Rows): a tab with the title Caption.typed. One tab is open at a tim
 The first tab is open when managerGui starts.
 A click on the title of a tab opens that tab.
 Nothing else changes the open tab.
-In the field that is next to the button "Ok", the key Enter does what a click on "Ok" does.
 The tile button(_, select(TaggedText)) is shown as selected while managerGui.selected = TaggedText.
 The tile button(_, select(TaggedText)) with (TaggedText->ProjectName) in managerGui.names also shows the image of the file ProjectName.typed ".fearless" of that fearless project, when the content of that file is an SVG that base.Svgs accepts.
 managerGui reads that file itself, each time managerGui$refresh() runs.
@@ -93,9 +93,9 @@ The window shows a button also when fearlessManager refuses the Message of that 
 Invariant:
 at every moment with managerGui.refused = Error Errors, the window shows only Error and the button "Close".
 at every moment with managerGui.refused empty and managerGui.asked = ask(Caption, Message), the window shows only row(Caption, [button(#"Yes", Message) button(#"No", "back")]).
-at every moment with managerGui.refused empty and managerGui.asked = fill(Caption, _), the window shows only Caption, a field where the person writes one line of text, the button "Ok" and button(#"Cancel", "back").
+at every moment with managerGui.refused empty and managerGui.asked = fill(Caption, _), the window shows only Caption, a field of one line that holds managerGui.typed and that the person can change, the button "Ok" and button(#"Cancel", "back").
 at every moment with managerGui.refused empty and managerGui.asked = text(Caption), the window shows only row(Caption, [button(#"Close", "back")]).
-at every moment with managerGui.refused empty and managerGui.asked = edit(TypedStr), the window shows only a field with many lines that holds TypedStr and that the person can change, the button "Save" and button(#"Cancel", "back").
+at every moment with managerGui.refused empty and managerGui.asked = "edit", the window shows only a field of many lines that holds managerGui.typed and that the person can change, the button "Save" and button(#"Cancel", "back").
 at every moment with managerGui.refused empty and managerGui.asked = "none", the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
 
 Signature: os$open(Opened)
@@ -133,7 +133,7 @@ Signature: ProjectsInfo.screen(Names,Set,Selected,Description,Outputs) ≝ Scree
 Notation: ProjectsInfo.screen(Names,Set,Selected,Description,Outputs) ≝ screen(managerGui.topButtons, ProjectsInfo.tiles(Names,Set)) where:
 - Selected not in ProjectsInfo.paths
 
-Notation: ProjectsInfo.screen(Names,Set,TaggedText,Description,Outputs) ≝ screen(managerGui.topButtons, ProjectsInfo.tiles(Names,Set), row(Project.caption(Names,Set) #" " TaggedText, [button(#"Forget", "Forget " Project.base16)]), []) where:
+Notation: ProjectsInfo.screen(Names,Set,TaggedText,Description,Outputs) ≝ screen(managerGui.topButtons, ProjectsInfo.tiles(Names,Set), row(Project.caption(Names,Set) #" " TaggedText, [button(#"Look again", "RefreshCache") button(#"Forget", "Forget " Project.base16)]), []) where:
 - Project in ProjectsInfo
 - Project.#"path" = Infos.msg(TaggedText)
 - TaggedText not in dom(Names)
@@ -303,6 +303,7 @@ E action return LogNamen #"\n" Content.unitTests.caption
 Signature: os$download(Url) ends with value File
 //The file at Url.
 //Ends with error #managerGuiErrorFileNotDownloaded when no file arrives, or when that file has more than 100000000 bytes.
+//Until that file has arrived, the window shows only the text "Downloading " Url.typed.
 
 Signature: managerGui$putFile(DeskPath,File)
 //Puts File at DeskPath, in the place of the file that is there.
@@ -321,9 +322,20 @@ F action propagate managerGui$ask("Register " Base16)
 
 Define managerGui$fill("importZip",TypedStr):
 A action propagate[#managerGuiErrorUrlIsNotOfAppOrLib] TypedStr = Url.typed, TypedStr = _ "/" SegmentBase ".zip", and SegmentBase ends with "_app" or "_lib"
-B action propagate os$download(Url) ends with value File
-C fact os$currentDesk().text(Segment) = SegmentBase ".zip"
-D action propagate managerGui$import(SegmentBase,Segment,File)
+B action propagate managerGui$checkImport(SegmentBase)
+C action propagate os$download(Url) ends with value File
+D fact os$currentDesk().text(Segment) = SegmentBase ".zip"
+E action propagate managerGui$import(SegmentBase,Segment,File)
+
+Signature: managerGui$checkImport(SegmentBase)
+
+Define managerGui$checkImport(SegmentBase):
+A fact SegmentBase ends with "_app"
+
+Define managerGui$checkImport(SegmentBase):
+A fact SegmentBase ends with "_lib"
+B action propagate[#managerGuiErrorNoFearlessProjectIsSelected] managerGui.selected in dom(managerGui.names)
+C action propagate[#managerGuiErrorFearlessProjectIsZipped] the fearless project at managerGui.selected is not a zipped fearless project
 
 Signature: managerGui$import(SegmentBase,Segment,File)//File was downloaded, and its name is Segment
 
@@ -336,11 +348,9 @@ E action propagate managerGui$ask("Register " Base16)
 
 Define managerGui$import(SegmentBase,Segment,File):
 A fact SegmentBase ends with "_lib"
-B action propagate[#managerGuiErrorNoFearlessProjectIsSelected] managerGui.selected in dom(managerGui.names)
-C action propagate[#managerGuiErrorFearlessProjectIsZipped] the fearless project at managerGui.selected is not a zipped fearless project
-D fact DeskPath is the path of the folder lib of the fearless project at managerGui.selected.
-E action propagate managerGui$putFile(DeskPath Segment,File)
-F action propagate managerGui$refresh()
+B fact DeskPath is the path of the folder lib of the fearless project at managerGui.selected.
+C action propagate managerGui$putFile(DeskPath Segment,File)
+D action propagate managerGui$refresh()
 
 Define managerGui$refresh():
 A action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
@@ -390,11 +400,16 @@ C action managerGui.followed-= (TaggedText->ProjectName)
 
 Story:
 A event the person clicks a button that the window shows for button(_, Ask).
-B action managerGui.asked= Ask
+B action managerGui.typed= #"".typed
+C action managerGui.asked= Ask
 
 Story:
-A event the person clicks the button "Ok", with TypedStr in the field.
-B fact managerGui.asked = fill(_, Fill)
+A event the person changes the text of the field to TypedStr.
+B action managerGui.typed= TypedStr
+
+Story:
+A event the person clicks the button "Ok".
+B fact managerGui.asked = fill(_, Fill) and managerGui.typed = TypedStr
 C action propagate managerGui$fill(Fill,TypedStr)
 D action managerGui.asked= "none"
 
@@ -413,16 +428,12 @@ Story:
 A event the person clicks a button that the window shows for button(_, "edit").
 B action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
 C fact TypedStr is ProjectsInfo serialized, with each key of a Map and each element of a List on a line of its own.
-D action managerGui.asked= edit(TypedStr)
-
-Story:
-A event the person changes the text of the field to TypedStr'.
-B fact managerGui.asked = edit(TypedStr)
-C action managerGui.asked= edit(TypedStr')
+D action managerGui.typed= TypedStr
+E action managerGui.asked= "edit"
 
 Story:
 A event the person clicks the button "Save".
-B fact managerGui.asked = edit(TypedStr)
+B fact managerGui.asked = "edit" and managerGui.typed = TypedStr
 C action propagate[#managerGuiErrorTextIsNotAnInfo] TypedStr = Info serialized
 D action propagate managerGui$ask("EditMetadata " Info)
 E action managerGui.asked= "none"
@@ -580,10 +591,18 @@ C event the person clicks a button that the window shows for button(_, select(Ta
 D action try managerGui$describe(managerGui.names,TaggedText) ends with error Error
 E event fearlessManager looks again at the names of the fearless projects, and a word(_) arrives in the answer of "Changes".
 F action propagate managerGui$refresh()
-G after the tile of that fearless project shows "no name: " and the name of that folder.
-H event the person clicks the button that the window shows for button(#"Forget", "Forget " Base16).
-I action propagate managerGui$refresh()
-J after the window shows no tile for that fearless project.
+G event the person clicks the button "Close".
+H after the tile of that fearless project shows "no name: " and the name of that folder.
+I event the person clicks the button that the window shows for button(#"Forget", "Forget " Base16).
+J action propagate managerGui$refresh()
+K after the window shows no tile for that fearless project.
+
+Story:
+A fact the tile of a fearless project shows "no name: " and the name of its folder, and that folder is on a disk that is not connected.
+B event the person connects that disk again.
+C event the person clicks the button that the window shows for button(#"Look again", "RefreshCache").
+D action propagate managerGui$refresh()
+E after the tile of that fearless project shows its ProjectName again.
 
 Story:
 A event the person picks, with "Add from this computer", a folder with no file with a name that ends with ".fearless" and with no zip file.
@@ -633,12 +652,13 @@ D after the folder lib of the fearless project at TaggedText holds the file "tex
 
 Story:
 A fact a registered fearless project has the name #"hello".
-B event the person clicks the button "Ok", with "hello" in the field, for button(#"New project", _).
-C action try managerGui$fill("newProject","hello") ends with error #messageErrorNewMetadataIsNotValid
-D after the folder "hello" of the 'projects place' stays, and is not registered.
+B fact the 'projects place' holds no folder "hello".
+C event the person clicks the button "Ok", with "hello" in the field, for button(#"New project", _).
+D action try managerGui$fill("newProject","hello") ends with error #messageErrorNewMetadataIsNotValid
+E after the folder "hello" of the 'projects place' stays, and is not registered.
 
 Story:
-A fact managerGui.asked = edit(TypedStr)
+A fact managerGui.asked = "edit" and managerGui.typed = TypedStr
 B event the person clicks the button "Save".
 C fact TypedStr = Info serialized
 D action try managerGui$ask("EditMetadata " Info) ends with error Error
@@ -646,11 +666,17 @@ E event the person clicks the button "Close".
 F after the window shows the field with TypedStr again, so the person can correct the text.
 
 Story:
+A fact managerGui.asked = fill(_, _) and managerGui.typed = TypedStr
+B event the person clicks a button that the window shows for button(#"Cancel", "back").
+C action managerGui.asked= "none"
+D after managerGui has downloaded nothing, has sent no Message, and has made no folder.
+
+Story:
 A fact managerGui.asked = fill(Caption, Fill)
 B event the person clicks the button "Ok", with TypedStr in the field.
 C action try managerGui$fill(Fill,TypedStr) ends with error Error
 D event the person clicks the button "Close".
-E after the window shows Caption and the field again, so the person can correct the text.
+E after the window shows Caption and the field with TypedStr again, so the person can correct the text.
 
 Implementation notes:
 The Messages of managerGui$refresh change nothing in fearlessManager, so an implementation could run managerGui$refresh once for several events that wait.
