@@ -37,7 +37,7 @@ Screen ::= screen(Buttons, Buttons') | screen(Buttons, Buttons', Row, Tabs)
 Buttons ::= [Button1 .. Buttonn]
 Button ::= button(Caption, Click) | menu(Caption, Buttons)
 Caption ::= Str0 .. Strn
-Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | log(TaggedText, LogName) | open(Opened) | "addFolder" | "back"
+Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | log(TaggedText, LogName) | open(Opened) | "add" | "back"
 Opened ::= Base16 | Url
 Url ::= Str
 Ask ::= ask(Caption, Message) | fill(Caption, Fill)
@@ -63,6 +63,7 @@ Errors ::= Error1 .. Errorn
 #managerGuiErrorUrlIsNotOfAZip in Error
 #managerGuiErrorFileNotDownloaded in Error
 #managerGuiErrorZipIsNotWellShaped in Error
+#managerGuiErrorFearlessProjectIsZipped in Error
 #managerGuiErrorNoFearlessProjectIsSelected in Error
 #managerGuiErrorPathExists in Error
 
@@ -85,7 +86,8 @@ The tile button(_, select(TaggedText)) is shown as selected while managerGui.sel
 The tile button(_, select(TaggedText)) with (TaggedText->ProjectName) in managerGui.names also shows the image of the file ProjectName.typed ".fearless" of that fearless project, when the content of that file is an SVG that base.Svgs accepts.
 managerGui reads that file itself, each time managerGui$refresh() runs.
 When the content of that file is not an SVG that base.Svgs accepts, managerGui replaces that content with one of the SVG files in the folder icons of base, chosen at random.
-When managerGui can not read or can not write that file, the tile shows no image.
+managerGui does not write in the zip file of a zipped fearless project.
+When managerGui can not read or does not write that file, the tile shows no image.
 The window shows a button also when fearlessManager refuses the Message of that button, as for "Forget " and a busy fearless project: the person then reads the Error.
 
 Invariant:
@@ -102,7 +104,7 @@ Signature: os$open(Opened)
 
 Notation: managerGui.noDescription ≝ description(Infos.map(#"state", Infos.msg(#"unknown"), #"upToDate", Infos.list()), [], [], [], [], #"")
 
-Notation: managerGui.topButtons ≝ [button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit")) button(#"Add folder", "addFolder") button(#"New project", fill(#"The name of the new fearless project:", "newProject")) button(#"Import zip", fill(#"The URL of the zip of a fearless project, or of a library for the selected fearless project:", "importZip")) button(#"Fearless demos", open(#"https://marcoservetto.github.io/fearless_demos/"))]
+Notation: managerGui.topButtons ≝ [button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit")) button(#"Add folder or zip", "add") button(#"New project", fill(#"The name of the new fearless project:", "newProject")) button(#"Download zip", fill(#"The URL of the zip of a fearless project, or of a library for the selected fearless project:", "importZip")) button(#"Fearless demos", open(#"https://marcoservetto.github.io/fearless_demos/"))]
 
 Notation: Project.target(Names) ≝ "Name(" ProjectName ")" where:
 - Project.#"path" = Infos.msg(TaggedText)
@@ -297,10 +299,10 @@ Define managerGui$makeFolder(DeskPath,Zip):
 A action propagate[#managerGuiErrorPathExists] not(os$currentDesk().at(DeskPath) = _Element)
 B action propagate[#deskErrorFileCanNotBeMade] managerGui makes a folder at DeskPath with the files and the folders of Zip, and makes the folder that holds that folder when it is missing
 
-Signature: managerGui$newProject(ProjectName,SegmentBase,Zip)//makes the folder SegmentBase of the 'projects place' with the files and the folders of Zip, and registers that folder as the fearless project ProjectName
+Signature: managerGui$newProject(ProjectName,Segment,Zip)//makes the folder Segment of the 'projects place' with the files and the folders of Zip, and registers that folder as the fearless project ProjectName
 
-Define managerGui$newProject(ProjectName,SegmentBase,Zip):
-A fact DeskPath is the path of the folder SegmentBase of the 'projects place', and Base16 encodes that path.
+Define managerGui$newProject(ProjectName,Segment,Zip):
+A fact DeskPath is the path of the folder Segment of the 'projects place', and Base16 encodes that path.
 B action propagate managerGui$makeFolder(DeskPath,Zip)
 C action propagate managerGui$ask("Register " Base16)
 D action propagate managerGui$ask("Kind Full(" ProjectName " " Base16 ") " #"code")
@@ -311,28 +313,34 @@ Signature: managerGui$fill(Fill,TypedStr)//what "Ok" does with the text TypedStr
 Define managerGui$fill("newProject",TypedStr):
 A action propagate[#managerGuiErrorNameIsNotValid] TypedStr = ProjectName.typed
 B fact Zip has only the file ProjectName.typed ".fearless", with no content.
-C action propagate managerGui$newProject(ProjectName,TypedStr,Zip)
+C fact os$currentDesk().text(Segment) = TypedStr
+D action propagate managerGui$newProject(ProjectName,Segment,Zip)
 
 Define managerGui$fill("importZip",TypedStr):
 A action propagate[#managerGuiErrorUrlIsNotOfAZip] TypedStr = Url.typed, and TypedStr = _ "/" SegmentBase ".zip"
 B action propagate os$download(Url) ends with value File
-C action propagate[#managerGuiErrorZipIsNotWellShaped] os$currentDesk().zip(File) = Zip, and os$currentDesk().ok(os$currentDesk().names(Zip), "visible", 0, 0)
-D action propagate managerGui$import(SegmentBase,File,Zip)
+C fact os$currentDesk().text(Segment) = SegmentBase
+D action propagate managerGui$import(Segment,File)
 
-Signature: managerGui$import(SegmentBase,File,Zip)//Zip is what the zip file File holds
+Signature: managerGui$import(Segment,File)//File is a file with the name Segment ".zip"
 
-Define managerGui$import(SegmentBase,File,Zip):
-A fact os$currentDesk().projectName(Zip) = ProjectName
-B action propagate managerGui$newProject(ProjectName,SegmentBase,Zip)
+Define managerGui$import(Segment,File):
+A action propagate[#managerGuiErrorZipIsNotWellShaped] os$currentDesk().zip(File) = Zip, and os$currentDesk().ok(os$currentDesk().names(Zip), "visible", 0, 0)
+B fact os$currentDesk().projectName(Zip) = ProjectName
+C fact Zip' has only the file File, with the name Segment ".zip".
+D action propagate managerGui$newProject(ProjectName,Segment,Zip')
 
-Define managerGui$import(SegmentBase,File,Zip):
-A fact not(os$currentDesk().projectName(Zip) = _ProjectName)//File is a library
-B action propagate[#managerGuiErrorNoFearlessProjectIsSelected] managerGui.selected in dom(managerGui.names)
-C fact DeskPath is the path of the file SegmentBase ".zip" of the folder lib of the fearless project at managerGui.selected.
-D action propagate[#managerGuiErrorPathExists] not(os$currentDesk().at(DeskPath) = _Element)
-E action managerGui makes that folder lib when it is missing
-F action propagate os$makeFile(DeskPath,File)
-G action propagate managerGui$refresh()
+Define managerGui$import(Segment,File):
+A action propagate[#managerGuiErrorZipIsNotWellShaped] os$currentDesk().zip(File) = Zip, and os$currentDesk().ok(os$currentDesk().names(Zip), "visible", 0, 0)
+B fact not(os$currentDesk().projectName(Zip) = _ProjectName)//File is a library
+C action propagate[#managerGuiErrorNoFearlessProjectIsSelected] managerGui.selected in dom(managerGui.names)
+D action propagate[#managerGuiErrorFearlessProjectIsZipped] the fearless project at managerGui.selected is not a zipped fearless project
+E action propagate[#managerGuiErrorNameIsNotValid] os$currentDesk().text(Segment) = _SegmentBase
+F fact DeskPath is the path of the file Segment ".zip" of the folder lib of the fearless project at managerGui.selected.
+G action propagate[#managerGuiErrorPathExists] not(os$currentDesk().at(DeskPath) = _Element)
+H action managerGui makes that folder lib when it is missing
+I action propagate os$makeFile(DeskPath,File)
+J action propagate managerGui$refresh()
 
 Define managerGui$refresh():
 A action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
@@ -391,15 +399,21 @@ C action propagate managerGui$fill(Fill,TypedStr)
 D action managerGui.asked= "none"
 
 Story:
-A event the person clicks a button that the window shows for button(_, "addFolder").
-B action managerGui shows a dialog where the person picks a folder of the desk
+A event the person clicks a button that the window shows for button(_, "add").
+B action managerGui shows a dialog where the person picks a folder or a zip file of the desk
 C event the person picks the folder at the path that Base16 encodes.
 D action propagate managerGui$ask("Register " Base16)
 
 Story:
-A event the person clicks a button that the window shows for button(_, "addFolder").
-B action managerGui shows a dialog where the person picks a folder of the desk
-C event the person closes that dialog without picking a folder.
+A event the person clicks a button that the window shows for button(_, "add").
+B action managerGui shows a dialog where the person picks a folder or a zip file of the desk
+C event the person closes that dialog without picking.
+
+Story:
+A event the person clicks a button that the window shows for button(_, "add").
+B action managerGui shows a dialog where the person picks a folder or a zip file of the desk
+C event the person picks the file File with the name Segment ".zip".
+D action propagate managerGui$import(Segment,File)
 
 Story:
 A event the person clicks a button that the window shows for button(_, "back").
@@ -540,7 +554,7 @@ C action propagate managerGui$refresh()
 D after the menu #"Documentation" does not show the package #"hello".
 
 Story:
-A event the person picks, with "Add folder", a folder with no file with a name that ends with ".fearless".
+A event the person picks, with "Add folder or zip", a folder with no file with a name that ends with ".fearless" and with no zip file.
 B action try managerGui$ask("Register " Base16) ends with error #messageErrorNoFearlessProjectAtPath
 C after managerGui has not changed that folder, and the window shows that Error.
 
@@ -549,6 +563,20 @@ A fact the 'projects place' holds the folder "lights_out_app".
 B event the person clicks the button "Ok", with "https://example.org/lights_out_app.zip" in the field.
 C action try managerGui$fill("importZip","https://example.org/lights_out_app.zip") ends with error #managerGuiErrorPathExists
 D after the folder "lights_out_app" is as before.
+
+Story:
+A event the person picks, with "Add folder or zip", the zip file "My App (1).zip" of the folder of the downloads.
+B fact that zip file holds only the files "hello.fearless" and "_hello/a.fear".
+C action propagate managerGui$import(Segment,File)
+D after the folder "My App (1)" of the 'projects place' holds only the zip file "My App (1).zip".
+E after that folder is registered as the fearless project #"hello".
+F after the zip file in the folder of the downloads is as before.
+
+Story:
+A fact the fearless project at managerGui.selected is a zipped fearless project.
+B event the person clicks the button "Ok", with "https://example.org/text_kit_lib.zip" in the field.
+C action try managerGui$fill("importZip","https://example.org/text_kit_lib.zip") ends with error #managerGuiErrorFearlessProjectIsZipped
+D after that zipped fearless project is as before.//with a folder lib next to the zip file it would not be a zipped fearless project any more
 
 Story:
 A fact managerGui.selected = TaggedText
@@ -589,4 +617,3 @@ When the code that lists the unit tests ends with an error, that log has one ele
 os$open(Opened) can be one program with one argument: explorer.exe on Windows, open on macOS, xdg-open on Linux. The argument is the path or the Url.
 xdg-open and open end with an exit code that is not 0 when they can not open their argument. explorer.exe gives no such answer: when no program opens a file, Windows asks the person to choose one.
 The 'projects place' is the folder that holds the fearless project "manager_gui": managerGui could find the path of that fearless project in managerGui.metadata.
-A zip can name a file "../x", so that a program that unzips it writes outside the new folder. os$currentDesk().ok refuses the folder "..", since the name of a hidden folder does not end with ".".
