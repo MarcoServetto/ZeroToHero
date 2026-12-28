@@ -23,9 +23,13 @@ managerGui.refused is an Errors held in memory; managerGui.refused starts empty.
 managerGui.asked is an Asked held in memory; managerGui.asked starts as "none".
 dom(Outputs) is the set of the keys of Outputs.
 dom(Attenuator) is the set of the keys of Attenuator.
+A 'log' of a fearless project is a file inside the folder logs of the folder .out of that fearless project, with a name that ends with ".log".
+A LogName is the path of a log inside that folder logs, as "_base/log.log".
+A main that runs unit tests writes the results in the log "_base/unit_test_log.log".
+Later, that log gets a time in its name, as "_base/unit_test_log$20261227_191744_144Z.log".
 //later: a way to register a fearless project, to make a new fearless project, and to download a fearless project
 //later: a way to open the folder and the documentation of a fearless project
-//later: the tests, the logs and the extensions of a fearless project
+//later: the extensions of a fearless project
 //later: a way to forget a fearless project that has no name
 //later: the text that the window shows for a path
 
@@ -34,18 +38,24 @@ Screen ::= screen(Buttons, Buttons') | screen(Buttons, Buttons', Row, Tabs)
 Buttons ::= [Button1 .. Buttonn]
 Button ::= button(Caption, Click) | menu(Caption, Buttons)
 Caption ::= Str0 .. Strn
-Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | "back"
+Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | log(TaggedText, LogName) | "back"
 Ask ::= ask(Caption, Message)
-Asked ::= Ask | "none"
+Asked ::= Ask | text(Caption) | "none"
 Row ::= row(Caption, Buttons)
 Rows ::= [Row1 .. Rown]
 Tab ::= tab(Caption, Rows)
 Tabs ::= [Tab1 .. Tabn]
 Selected ::= TaggedText | "none"
-Description ::= description(Info, [TypeNames], [TypeNames'], [TypeNames''])
+Description ::= description(Info, [TypeNames], [TypeNames'], [TypeNames''], [LogNames], Caption)
+LogName ::= Str
+LogNames ::= LogName1 .. LogNamen
+UnitTest ::= unitTest(Outcome, Caption)
+UnitTests ::= UnitTest1 .. UnitTestn
+Outcome ::= "passed" | "failed" | "noResult" | "disabled"
 Output ::= (TaggedText->Caption)
 Outputs ::= Output1 .. Outputn
 Errors ::= Error1 .. Errorn
+#managerGuiErrorLogDoesNotExist in Error
 
 Well formedness:
 in Outputs: if Outputs = (TaggedText1->_) .. (TaggedTextn->_), then TaggedText1 .. TaggedTextn are disjoint
@@ -71,9 +81,10 @@ The window shows a button also when fearlessManager refuses the Message of that 
 Invariant:
 at every moment with managerGui.refused = Error Errors, the window shows only Error and the button "Close".
 at every moment with managerGui.refused empty and managerGui.asked = ask(Caption, Message), the window shows only row(Caption, [button(#"Yes", Message) button(#"No", "back")]).
+at every moment with managerGui.refused empty and managerGui.asked = text(Caption), the window shows only row(Caption, [button(#"Close", "back")]).
 at every moment with managerGui.refused empty and managerGui.asked = "none", the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
 
-Notation: managerGui.noDescription ≝ description(Infos.msg(#"unknown"), [], [], [])
+Notation: managerGui.noDescription ≝ description(Infos.msg(#"unknown"), [], [], [], [], #"")
 
 Notation: managerGui.topButtons ≝ [button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit"))]
 
@@ -110,7 +121,7 @@ Notation: ProjectsInfo.tiles(Names,Set) ≝ [button(Caption1, select(TaggedText1
 - for each i in 1..n: Projecti.#"path" = Infos.msg(TaggedTexti), and Projecti.caption(Names,Set) = Captioni
 
 Notation: Project.header(Names,Set,Description) ≝ row(Project.caption(Names,Set) #", " Str', [Project.mainButton(Names,Set,Description)]) where:
-- Description = description(Infos.msg(Str), _, _, _)
+- Description = description(Infos.msg(Str), _, _, _, _, _)
 - (Str->Str') in (#"upToDate"->#"up to date") (#"notCompiled"->#"not compiled") (#"changed"->#"changed since the last compile") (#"compileNotEnded"->#"last compile not ended") (#"notAccepted"->#"last compile refused") (#"kindChanged"->#"kind changed since the last compile") (#"unknown"->#"unknown")
 
 Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Terminate", "Terminate " Project.target(Names)) where:
@@ -118,22 +129,23 @@ Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Terminate", "Te
 
 Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Compile", "Compile " Project.target(Names)) where:
 - Project.busyMark(Set) = #""
-- Description = description(Infos.msg(Str), [TypeNames], _, _)
+- Description = description(Infos.msg(Str), [TypeNames], _, _, _, _)
 - Str != #"upToDate", or TypeNames is empty, or Project.#"kind" != Infos.msg(#"code")
 
 Notation: Project.mainButton(Names,Set,Description) ≝ menu(#"Run", [Target.run(TypeName0) .. Target.run(TypeNamen)]) where:
 - Project.busyMark(Set) = #""
-- Description = description(Infos.msg(#"upToDate"), [TypeNames], _, _)
+- Description = description(Infos.msg(#"upToDate"), [TypeNames], _, _, _, _)
 - TypeName0 .. TypeNamen are each TypeName in TypeNames.set, ordered by TypeName.typed
 - Project.#"kind" = Infos.msg(#"code")
 - Project.target(Names) = Target
 
 Notation: Target.run(TypeName) ≝ button(TypeName, "Run " Target " " TypeName " NoFile")
 
-Notation: Project.tabs(ProjectsInfo,Names,Description,Outputs) ≝ [tab(#"Output", Rows) tab(#"Attenuators", Rows') tab(#"Data", Rows'') tab(#"Project", Rows''')] where:
+Notation: Project.tabs(ProjectsInfo,Names,Description,Outputs) ≝ [tab(#"Output", Rows) tab(#"Tests", [row(Caption, [])]) tab(#"Logs", TaggedText.logRows(Description)) tab(#"Attenuators", Rows') tab(#"Data", Rows'') tab(#"Project", Rows''')] where:
 - Project.target(Names) = Target
 - Project.#"path" = Infos.msg(TaggedText)
 - Rows = [row(Outputs.caption(TaggedText), [button(#"Clear", clear(TaggedText))])]
+- Description = description(_, _, _, _, _, Caption)
 - Rows' = Target.attenuatorRows(Project.#"attenuators",Description)
 - Rows'' = ProjectsInfo.dataRows(Names,Target,Project.#"mounts",Description)
 - Rows''' = Target.projectRows(Project)
@@ -145,21 +157,39 @@ Notation: Outputs.caption(TaggedText) ≝ Str where:
 Notation: Outputs.caption(TaggedText) ≝ #"" where:
 - TaggedText not in dom(Outputs)
 
+Notation: TaggedText.logRows(Description) ≝ [TaggedText.logRow(LogName1) .. TaggedText.logRow(LogNamen)] where:
+- Description = description(_, _, _, _, [LogNames], _)
+- LogName1 .. LogNamen are each LogName in LogNames, in the opposite of the order of LogName.typed//of the logs with one name, the newest comes first
+
+Notation: TaggedText.logRow(LogName) ≝ row(LogName, [button(#"Show", log(TaggedText, LogName))])
+
+Notation: LogName.isTests where:
+- LogName.typed = "_base/unit_test_log.log", or LogName.typed = "_base/unit_test_log$" _ ".log"
+
+Signature: Content.unitTests ≝ UnitTests//the unit tests of the log Content; each Caption holds the name and the file of that unit test, and the text of its failure when it failed
+
+Notation: UnitTests.caption ≝ Str #"\nfailed " Caption1 .. #"\nfailed " Captionn #"\nno result " Caption'1 .. #"\nno result " Caption'm #"\ndisabled " Caption''1 .. #"\ndisabled " Caption''k where:
+- UnitTests.filter(UnitTest->UnitTest = unitTest("failed", _)) = unitTest("failed", Caption1) .. unitTest("failed", Captionn)
+- UnitTests.filter(UnitTest->UnitTest = unitTest("noResult", _)) = unitTest("noResult", Caption'1) .. unitTest("noResult", Caption'm)
+- UnitTests.filter(UnitTest->UnitTest = unitTest("disabled", _)) = unitTest("disabled", Caption''1) .. unitTest("disabled", Caption''k)
+- UnitTests.filter(UnitTest->UnitTest = unitTest("passed", _)) = UnitTest1 .. UnitTestj
+- Str.typed = j.typed " passed, " n.typed " failed, " m.typed " with no result, " k.typed " disabled"
+
 Notation: Target.attenuate(TypeName,[TypeName1 .. TypeNamen]) ≝ "Attenuate " Target " " TypeName " " TypeName1 " ".." " TypeNamen
 
 Notation: Target.attenuatorRows(Attenuator,Description) ≝ [Target.attenuatorRow(Attenuator,Description,TypeName1) .. Target.attenuatorRow(Attenuator,Description,TypeNamen)] where:
-- Description = description(_, [TypeNames], _, _)
+- Description = description(_, [TypeNames], _, _, _, _)
 - TypeName1 .. TypeNamen are each TypeName in TypeNames.set or in dom(Attenuator), ordered by TypeName.typed
 
 Notation: Target.attenuatorRow(Attenuator,Description,TypeName) ≝ row(TypeName #":" #" " TypeName1 .. #" " TypeNamen, [menu(#"Change", [Button1 .. Buttonn Button'1 .. Button'm])]) where:
 - Attenuator.attenuatorsOfMain(TypeName) = TypeName1 .. TypeNamen
 - for each i in 1..n: Buttoni = button(#"Remove " TypeNamei, Target.attenuate(TypeName,[(TypeName1 .. TypeNamen).filter(TypeName'->TypeName' != TypeNamei)]))
-- Description = description(_, _, [TypeNames], _)
+- Description = description(_, _, [TypeNames], _, _, _)
 - TypeName'1 .. TypeName'm are each TypeName' in TypeNames.set and not in {TypeName1,..,TypeNamen}, ordered by TypeName'.typed
 - for each i in 1..m: Button'i = button(#"Add " TypeName'i, Target.attenuate(TypeName,[TypeName1 .. TypeNamen TypeName'i]))
 
 Notation: ProjectsInfo.dataRows(Names,Target,Mount,Description) ≝ [ProjectsInfo.dataRow(Names,Target,Mount,TypeName1) .. ProjectsInfo.dataRow(Names,Target,Mount,TypeNamen)] where:
-- Description = description(_, _, _, [TypeNames])
+- Description = description(_, _, _, [TypeNames], _, _)
 - TypeName1 .. TypeNamen are each TypeName in TypeNames.set or in dom(Mount), ordered by TypeName.typed
 
 Notation: ProjectsInfo.dataRow(Names,Target,Mount,TypeName) ≝ row(TypeName #": " ProjectName, [button(#"Unmount", "Unmount " Target " " TypeName) menu(#"Mount", [ProjectsInfo.mounts(Names,Target,TypeName)])]) where:
@@ -207,6 +237,32 @@ A action managerGui sends Message
 B fact the fearlessMessage that managerGui started for Message prints Error on its standard error, and ends.
 C error Error
 
+Signature: managerGui$logs(TaggedText) ends with value LogNames
+
+Define LogName in managerGui$logs(TaggedText):
+A fact TaggedText encodes the path of a fearless project.
+B fact LogName.typed is the path of a log of that fearless project.
+
+Signature: managerGui$readLog(TaggedText,LogName) ends with value Content
+
+Define managerGui$readLog(TaggedText,LogName):
+A fact LogName in managerGui$logs(TaggedText)
+B fact the content of that log is Content.
+C action return Content
+
+Define managerGui$readLog(TaggedText,LogName):
+A fact LogName not in managerGui$logs(TaggedText)
+B error #managerGuiErrorLogDoesNotExist
+
+Signature: managerGui$tests(TaggedText,LogNames) ends with value Caption
+
+Define managerGui$tests(TaggedText,LogNames):
+A fact LogName1 .. LogNamen are each LogName in LogNames where LogName.isTests, ordered by LogName.typed
+B if n = 0, return #"no unit tests have run"
+C fact n > 0
+D action propagate managerGui$readLog(TaggedText,LogNamen) ends with value Content
+E action return LogNamen #"\n" Content.unitTests.caption
+
 Define managerGui$refresh():
 A action propagate managerGui$ask("Metadata") ends with value ProjectsInfo serialized
 B action propagate managerGui$ask("Names") ends with value Infos.map(#"busy", Names.info, #"available", Names'.info) serialized
@@ -228,7 +284,9 @@ D action propagate managerGui$ask("PackageInfo Name(" ProjectName ") " PackageNa
 E action propagate frontend$mains(Content0 .. Contentn) ends with value TypeNames
 F action propagate frontend$attenuators(Content0 .. Contentn) ends with value TypeNames'
 G action propagate frontend$dataTypes(Content0 .. Contentn) ends with value TypeNames''
-H action return description(Info.#"state", [TypeNames], [TypeNames'], [TypeNames''])
+H action propagate managerGui$logs(TaggedText) ends with value LogNames
+I action propagate managerGui$tests(TaggedText,LogNames) ends with value Caption
+J action return description(Info.#"state", [TypeNames], [TypeNames'], [TypeNames''], [LogNames], Caption)
 
 Story:
 A event managerGui starts, or the answer of "Changes" ends.
@@ -278,6 +336,12 @@ E action managerGui.description= Description
 Story:
 A event the person clicks a button that the window shows for button(_, clear(TaggedText)).
 B action managerGui.outputs+= (TaggedText->#"")
+
+Story:
+A event the person clicks a button that the window shows for button(_, log(TaggedText, LogName)).
+B action propagate managerGui$readLog(TaggedText,LogName) ends with value Content
+C fact Str.typed = the last 100000 characters of Content, or Content when Content has less than 100000 characters
+D action managerGui.asked= text(Str)
 
 Story:
 A event the person clicks the button "Close".
@@ -358,7 +422,39 @@ A event the person clicks a button that the window shows for button(_, clear(Tag
 B action managerGui.outputs+= (TaggedText->#"")
 C after managerGui has sent no Message, and no main is ended.
 
+Story:
+A fact a main has 5 unit tests.
+B event 3 of those unit tests pass.
+C event that main is ended before the other 2 unit tests.
+D action propagate managerGui$refresh()
+E after the tab #"Tests" shows "3 passed, 0 failed, 2 with no result, 0 disabled".
+
+Story:
+A fact the tab #"Tests" shows the unit tests of the log LogName.
+B event another main of that fearless project, with no unit tests, runs and ends.
+C action propagate managerGui$refresh()
+D after the tab #"Tests" shows LogName and the unit tests of LogName as before.
+
+Story:
+A event the person clicks a button that the window shows for button(_, log(TaggedText, LogName)).
+B action managerGui.asked= text(Str)
+C event a main writes one more line in that log.
+D after the window shows only Str and the button "Close", as before that line.
+
 Implementation notes:
 The Messages of managerGui$refresh change nothing in fearlessManager, so an implementation could run managerGui$refresh once for several events that wait.
 With the gui of the fearless standard library, an implementation could show Tabs with a Sections that has tabs, menu(Caption, Buttons) with a Menu, and a Caption of many lines with a TextArea that the person can not edit.
 The answer of "Changes" and the answer of each "Follow " stay open. With the fearless standard library, the capability for fearlessManager could give such an answer as a cursor, in the way the input files of a main are given: a position of that cursor is empty until something arrives at that position.
+A log with a time in its name does not change any more: managerGui could read the unit tests of that log only once.
+A log gets a time in its name when the main that writes that log ends. When the desk stops that main at once, that log gets a time when the next main starts to write that log.
+A log can get a time in its name after managerGui lists the logs and before managerGui reads that log. managerGui could then list the logs again.
+"_base/unit_test_log.log" comes after "_base/unit_test_log$20261227_191744_144Z.log" in the order of LogName.typed, since "." comes after "$".
+The method UnitTestLog of the fearless standard library writes a unit test log. That log has first one line for each unit test:
+PLAN, RUN, _hello/tests.fear, MyTests, MyTests at line: 5, 5
+PLAN, DISABLED, _hello/tests.fear, MyTests, MyTests at line: 9, 9
+In place of each ", " that line has a "\t". A line with RUN is a unit test that has no result yet.
+Then that log has one element for each result, in the order of the lines with RUN:
+<testcase classname="MyTests" name="MyTests at line: 5" file="_hello/tests.fear" line="5">
+An element with an element <failure> inside is a failed unit test, and any other element is a passed unit test.
+An element that is not complete is not a result. The log of a main that the desk stopped at once can also have a line with "interrupted here".
+When the code that lists the unit tests ends with an error, that log has one element for that error, and no unit test runs. That element is a failed unit test, and each line with RUN is a unit test with no result.
