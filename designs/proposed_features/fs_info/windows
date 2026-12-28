@@ -1,0 +1,75 @@
+Tentative: the Info of a path on Windows
+
+CapWholeFsRead and CapWholeFsEdit have:
+.list(folder: FsPath): List[FsPath]
+.info(path: FsPath): Info
+.list gives one FsPath for each name directly inside folder.
+.info gives the metadata of path as an Info map.
+.info does not follow a link: the metadata is that of the link itself.
+There is one file like this one for each system; the files are then compared to choose the keys that all the systems share.
+
+Values
+Every value is a message, except the value of "attributes", that is a list of messages.
+A number is written in decimal.
+A time is in UTC and always has 9 decimals: times sorted as text are sorted by time.
+A key is absent when Windows does not give that metadata.
+
+Keys always present
+"kind": "file", "folder", "link" or "socket".
+  "link" when the reparse tag has the bit 20000000: Windows sets that bit on what leads to another path. Links, junctions and folders where a disk is mounted are all "link".
+  "socket" when the reparse tag is 80000023.
+  Otherwise "folder" when "attributes" has "DIRECTORY", and "file" when it has not.
+"attributes": the names of the constants FILE_ATTRIBUTE_ of Windows, without that prefix, in the order of their bits.
+
+Other keys
+"size": only for "file": the number of bytes of the content.
+"allocatedSize": only for "file": the number of bytes used on the disk.
+"creationTime", "lastModifiedTime", "lastAccessTime".
+"changeTime": the last change of the content or of the metadata.
+"target": only for "link": the FsPath.str of the path where the link leads, made absolute from the folder of the link. That path may not exist.
+"reparseTag": 8 hexadecimal digits: the exact sort of a link, or of a special file.
+  A000000C link, A0000003 junction or mounted disk, 80000023 socket, 8000001B alias of an application of the store.
+"hardLinks": how many names the file has.
+"volume", "fileId": hexadecimal. Two paths with the same "volume" and the same "fileId" lead to the same file.
+"caseSensitive": only for "folder": "true" when names that differ only in the case are different names in that folder.
+
+Examples
+C:\fs_sample\file.txt
+{"allocatedSize":"8","attributes":["ARCHIVE"],"changeTime":"2026-12-28T02:09:44.935480000Z","creationTime":"2026-12-28T02:09:44.935480000Z","fileId":"00000000000000000046000000071F9A","hardLinks":"1","kind":"file","lastAccessTime":"2026-12-28T02:09:44.996078400Z","lastModifiedTime":"2026-12-28T02:09:44.935480000Z","size":"5","volume":"B8E6D4AAE6D469E0"}
+C:\fs_sample\folder
+{"attributes":["DIRECTORY"],"caseSensitive":"false","changeTime":"2026-12-28T02:09:44.933549100Z","creationTime":"2026-12-28T02:09:44.933549100Z","fileId":"0000000000000000003B000000071F98","hardLinks":"1","kind":"folder","lastAccessTime":"2026-12-28T02:09:44.933549100Z","lastModifiedTime":"2026-12-28T02:09:44.933549100Z","volume":"B8E6D4AAE6D469E0"}
+C:\fs_sample\junction
+{"attributes":["DIRECTORY","REPARSE_POINT"],"changeTime":"2026-12-28T02:09:44.979816300Z","creationTime":"2026-12-28T02:09:44.979816300Z","fileId":"0000000000000000003E000000071F9D","hardLinks":"1","kind":"link","lastAccessTime":"2026-12-28T02:09:44.979816300Z","lastModifiedTime":"2026-12-28T02:09:44.979816300Z","reparseTag":"A0000003","target":"Str:\"C:\\fs_sample\\folder\"","volume":"B8E6D4AAE6D469E0"}
+C:\pagefile.sys
+{"attributes":["HIDDEN","SYSTEM","ARCHIVE"],"creationTime":"2024-06-26T22:23:03.757827300Z","kind":"file","lastAccessTime":"2026-12-26T09:05:26.281837500Z","lastModifiedTime":"2026-12-26T09:05:26.281837500Z","size":"2550136832"}
+
+What the file systems of Windows do
+- A file that another program locks, such as C:\pagefile.sys, can not be opened. Its folder still gives the keys of the last example.
+- FAT32 and exFAT have no links, and give no "changeTime", "volume", "fileId" and "caseSensitive". Their "lastModifiedTime" is rounded up to 2 seconds, so it can be later than the real time.
+- Reading a file may leave "lastAccessTime" as it is: a setting of Windows decides.
+- C:\a\FILE.TXT and C:\a\file.txt lead to the same file, unless "caseSensitive" is "true" for C:\a.
+- A link made for a file and leading to a folder is possible, and does not work as a folder. "DIRECTORY" in "attributes" says that the link was made for a folder.
+- A folder can hold names that most programs can not open: names that end with a dot or a space, names of devices such as nul, and names that are not valid Unicode.
+
+How to read the metadata
+The classes of Java are not enough.
+Java does not give "reparseTag", "hardLinks", "fileId", "allocatedSize" and "changeTime", and does not give the "target" of a junction.
+Java lists the name "dot." and then opens the file "dot" in place of the file "dot.". Java lists a name that ends with a space and then can not open that file.
+The functions of Windows give all the keys, and open all those names when the path starts with \\?\:
+CreateFileW with FILE_FLAG_OPEN_REPARSE_POINT and FILE_FLAG_BACKUP_SEMANTICS, then GetFileInformationByHandleEx, and DeviceIoControl with FSCTL_GET_REPARSE_POINT for "target".
+FindFirstFileW gives the keys of a file that can not be opened.
+
+Not in this Info
+- The owner and the permissions: Windows may have to ask another machine for the name of an owner.
+- The other streams of a file: a file of NTFS can hold more contents, each with its name.
+
+Not tried
+- Files of OneDrive that are not on this machine: their reparse tag has not the bit 20000000, so they should be "file".
+- ReFS, and folders shared by another machine.
+
+Entries to try on every system
+A file, an empty file, a folder, a file with two names, a hidden file, a locked file, a file that the person can not read;
+a link to a file, to a folder, to nothing, to itself, and with a relative target;
+a socket, and every other thing that is not a file or a folder;
+the root, a folder where a disk is mounted, a FAT32 disk and an exFAT disk;
+names that differ only in the case, names that are not valid Unicode, and names that the programs of that system can not open.
