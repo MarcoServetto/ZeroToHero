@@ -28,7 +28,7 @@ A LogName is the path of a log inside that folder logs, as "_base/log.log".
 A main that runs unit tests writes the results in the log "_base/unit_test_log.log".
 Later, that log gets a time in its name, as "_base/unit_test_log$20261227_191744_144Z.log".
 //later: a way to register a fearless project, to make a new fearless project, and to download a fearless project
-//later: a way to open the folder and the documentation of a fearless project
+//later: a way to open the documentation of the package "base"; now the documentation of each other package links to it
 //later: the extensions of a fearless project
 //later: a way to forget a fearless project that has no name
 //later: the text that the window shows for a path
@@ -38,7 +38,9 @@ Screen ::= screen(Buttons, Buttons') | screen(Buttons, Buttons', Row, Tabs)
 Buttons ::= [Button1 .. Buttonn]
 Button ::= button(Caption, Click) | menu(Caption, Buttons)
 Caption ::= Str0 .. Strn
-Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | log(TaggedText, LogName) | "back"
+Click ::= Message | Ask | select(TaggedText) | clear(TaggedText) | log(TaggedText, LogName) | open(Opened) | "back"
+Opened ::= Base16 | Url
+Url ::= Str
 Ask ::= ask(Caption, Message)
 Asked ::= Ask | text(Caption) | "none"
 Row ::= row(Caption, Buttons)
@@ -56,8 +58,10 @@ Output ::= (TaggedText->Caption)
 Outputs ::= Output1 .. Outputn
 Errors ::= Error1 .. Errorn
 #managerGuiErrorLogDoesNotExist in Error
+#managerGuiErrorDeskCanNotOpen in Error
 
 Well formedness:
+in Url: Url.typed starts with "https://"
 in Outputs: if Outputs = (TaggedText1->_) .. (TaggedTextn->_), then TaggedText1 .. TaggedTextn are disjoint
 
 Text:
@@ -84,9 +88,14 @@ at every moment with managerGui.refused empty and managerGui.asked = ask(Caption
 at every moment with managerGui.refused empty and managerGui.asked = text(Caption), the window shows only row(Caption, [button(#"Close", "back")]).
 at every moment with managerGui.refused empty and managerGui.asked = "none", the window shows managerGui.metadata.screen(managerGui.names,managerGui.busy,managerGui.selected,managerGui.description,managerGui.outputs).
 
-Notation: managerGui.noDescription ≝ description(Infos.msg(#"unknown"), [], [], [], [], #"")
+Signature: os$open(Opened)
+//Opens what is at Opened with the program that the desk chooses, as when a person opens it from the desk.
+//A folder opens in the program that shows folders, and a page opens in the browser.
+//Ends with error #managerGuiErrorDeskCanNotOpen when nothing is at Opened, or when the desk has no program for it.
 
-Notation: managerGui.topButtons ≝ [button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit"))]
+Notation: managerGui.noDescription ≝ description(Infos.map(#"state", Infos.msg(#"unknown"), #"upToDate", Infos.list()), [], [], [], [], #"")
+
+Notation: managerGui.topButtons ≝ [button(#"Quit Fearless", ask(#"Quit Fearless? Every running main ends.", "Quit")) button(#"Fearless demos", open(#"https://marcoservetto.github.io/fearless_demos/"))]
 
 Notation: Project.target(Names) ≝ "Name(" ProjectName ")" where:
 - Project.#"path" = Infos.msg(TaggedText)
@@ -120,8 +129,9 @@ Notation: ProjectsInfo.tiles(Names,Set) ≝ [button(Caption1, select(TaggedText1
 - Project1 .. Projectn are each Project in ProjectsInfo where Project.target(Names) = _Target, ordered by Project.caption(Names,Set).typed
 - for each i in 1..n: Projecti.#"path" = Infos.msg(TaggedTexti), and Projecti.caption(Names,Set) = Captioni
 
-Notation: Project.header(Names,Set,Description) ≝ row(Project.caption(Names,Set) #", " Str', [Project.mainButton(Names,Set,Description)]) where:
-- Description = description(Infos.msg(Str), _, _, _, _, _)
+Notation: Project.header(Names,Set,Description) ≝ row(Project.caption(Names,Set) #", " Str', [Project.mainButton(Names,Set,Description) Project.documentation(Description)]) where:
+- Description = description(Info, _, _, _, _, _)
+- Info.#"state" = Infos.msg(Str)
 - (Str->Str') in (#"upToDate"->#"up to date") (#"notCompiled"->#"not compiled") (#"changed"->#"changed since the last compile") (#"compileNotEnded"->#"last compile not ended") (#"notAccepted"->#"last compile refused") (#"kindChanged"->#"kind changed since the last compile") (#"unknown"->#"unknown")
 
 Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Terminate", "Terminate " Project.target(Names)) where:
@@ -129,15 +139,22 @@ Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Terminate", "Te
 
 Notation: Project.mainButton(Names,Set,Description) ≝ button(#"Compile", "Compile " Project.target(Names)) where:
 - Project.busyMark(Set) = #""
-- Description = description(Infos.msg(Str), [TypeNames], _, _, _, _)
+- Description = description(Info, [TypeNames], _, _, _, _)
+- Info.#"state" = Infos.msg(Str)
 - Str != #"upToDate", or TypeNames is empty, or Project.#"kind" != Infos.msg(#"code")
 
 Notation: Project.mainButton(Names,Set,Description) ≝ menu(#"Run", [Target.run(TypeName0) .. Target.run(TypeNamen)]) where:
 - Project.busyMark(Set) = #""
-- Description = description(Infos.msg(#"upToDate"), [TypeNames], _, _, _, _)
+- Description = description(Info, [TypeNames], _, _, _, _)
+- Info.#"state" = Infos.msg(#"upToDate")
 - TypeName0 .. TypeNamen are each TypeName in TypeNames.set, ordered by TypeName.typed
 - Project.#"kind" = Infos.msg(#"code")
 - Project.target(Names) = Target
+
+Notation: Project.documentation(Description) ≝ menu(#"Documentation", [button(PackageName1, open(Base161)) .. button(PackageNamen, open(Base16n))]) where:
+- Description = description(Info, _, _, _, _, _)
+- Info.#"upToDate" = Infos.list(Infos.msg(PackageName1) .. Infos.msg(PackageNamen))
+- for each i in 1..n: Base16i encodes the path of the file html(PackageNamei) of the folder .fearless_out of Project.base16
 
 Notation: Target.run(TypeName) ≝ button(TypeName, "Run " Target " " TypeName " NoFile")
 
@@ -202,7 +219,7 @@ Notation: ProjectsInfo.mounts(Names,Target,TypeName) ≝ Button1 .. Buttonn wher
 - ProjectName1 .. ProjectNamen are each ProjectName where Project in ProjectsInfo, Project.#"kind" = Infos.msg(#"data") and Project.target(Names) = "Name(" ProjectName ")", ordered by ProjectName.typed
 - for each i in 1..n: Buttoni = button(ProjectNamei, "Mount " Target " " TypeName " Name(" ProjectNamei ")")
 
-Notation: Target.projectRows(Project) ≝ [row(TaggedText, [button(#"Forget", ask(#"Forget this fearless project? This window has no way to register a fearless project.", "Forget " Target)) button(#"Delete cache", "DeleteCache " Target)]) row(#"Kind: " Kind, [Target.kind(#"idle") Target.kind(#"code") Target.kind(#"data")])] where:
+Notation: Target.projectRows(Project) ≝ [row(TaggedText, [button(#"Open folder", open(Project.base16)) button(#"Forget", ask(#"Forget this fearless project? This window has no way to register a fearless project.", "Forget " Target)) button(#"Delete cache", "DeleteCache " Target)]) row(#"Kind: " Kind, [Target.kind(#"idle") Target.kind(#"code") Target.kind(#"data")])] where:
 - Project.#"path" = Infos.msg(TaggedText)
 - Project.#"kind" = Infos.msg(Kind)
 
@@ -286,7 +303,7 @@ F action propagate frontend$attenuators(Content0 .. Contentn) ends with value Ty
 G action propagate frontend$dataTypes(Content0 .. Contentn) ends with value TypeNames''
 H action propagate managerGui$logs(TaggedText) ends with value LogNames
 I action propagate managerGui$tests(TaggedText,LogNames) ends with value Caption
-J action return description(Info.#"state", [TypeNames], [TypeNames'], [TypeNames''], [LogNames], Caption)
+J action return description(Info, [TypeNames], [TypeNames'], [TypeNames''], [LogNames], Caption)
 
 Story:
 A event managerGui starts, or the answer of "Changes" ends.
@@ -342,6 +359,10 @@ A event the person clicks a button that the window shows for button(_, log(Tagge
 B action propagate managerGui$readLog(TaggedText,LogName) ends with value Content
 C fact Str.typed = the last 100000 characters of Content, or Content when Content has less than 100000 characters
 D action managerGui.asked= text(Str)
+
+Story:
+A event the person clicks a button that the window shows for button(_, open(Opened)).
+B action propagate os$open(Opened)
 
 Story:
 A event the person clicks the button "Close".
@@ -441,6 +462,12 @@ B action managerGui.asked= text(Str)
 C event a main writes one more line in that log.
 D after the window shows only Str and the button "Close", as before that line.
 
+Story:
+A fact the menu #"Documentation" shows the package #"hello".
+B event the person changes a file of the package #"hello".
+C action propagate managerGui$refresh()
+D after the menu #"Documentation" does not show the package #"hello".
+
 Implementation notes:
 The Messages of managerGui$refresh change nothing in fearlessManager, so an implementation could run managerGui$refresh once for several events that wait.
 With the gui of the fearless standard library, an implementation could show Tabs with a Sections that has tabs, menu(Caption, Buttons) with a Menu, and a Caption of many lines with a TextArea that the person can not edit.
@@ -458,3 +485,5 @@ Then that log has one element for each result, in the order of the lines with RU
 An element with an element <failure> inside is a failed unit test, and any other element is a passed unit test.
 An element that is not complete is not a result. The log of a main that the desk stopped at once can also have a line with "interrupted here".
 When the code that lists the unit tests ends with an error, that log has one element for that error, and no unit test runs. That element is a failed unit test, and each line with RUN is a unit test with no result.
+os$open(Opened) can be one program with one argument: explorer.exe on Windows, open on macOS, xdg-open on Linux. The argument is the path or the Url.
+xdg-open and open end with an exit code that is not 0 when they can not open their argument. explorer.exe gives no such answer: when no program opens a file, Windows asks the person to choose one.
