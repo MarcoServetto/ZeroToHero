@@ -184,7 +184,7 @@ sys.dataEdit(Diary).delete(Lists#("a.txt"))         ok
 sys.dataEdit(Music).delete(Lists#("a.txt"))         error: the lambda holds only a read lock of Music
 sys.dataRead(Notes).paths({})                       error: the lambda holds no lock of Notes
 sys.locked({}, Lists#(Diary), {..})                 error, also for .lockedUpTo
-cursor.await, .awaitUpTo                            error, for a cursor of sys.manager.follow or .changes: the followed process could wait for Diary
+cursor#, .await, .awaitUpTo                         error, for a cursor of sys.manager.follow or .changes: the followed process could wait for Diary
 sys.process.start(Upper, Infos.msg "a", {})         ok: the new process has none of the locks of this lambda
 sys.manager.run("world", "a.Main")                  ok: it does not wait for the end of a.Main
 ```
@@ -207,9 +207,9 @@ sys.locked({}, Lists#(Diary), {Block#
 `.book` waits until w has ended or is 'stuck'.
 w is 'stuck' in one of these cases, also when w still does something else in parallel:
 - w waits for locks that other 'processes' hold: of an 'operation', or all the locks of a `.locked` or `.lockedUpTo`;
-- w waits for an event of the manager, in `.await` or `.awaitUpTo` of a cursor of `sys.manager.follow` or `.changes`;
+- w waits for an event of a cursor of `sys.manager.follow` or `.changes`;
 - w waits in a `.locked` or `.lockedUpTo` for a 'process' v of its list, and v is 'stuck'.
-While w waits for nothing else, a `.lockedUpTo` that gave up counts as one that still waits, until the lambda of a `.locked` or `.lockedUpTo` of w starts: so a w that tries again and again is 'stuck' too.
+While w waits for nothing else, a `.lockedUpTo` that gave up, and a cursor that gave no event, count as still waiting, until a lambda of w starts or a cursor of w gives an event: so a w that tries again and again is 'stuck' too.
 The 'last process' of a 'stuck' w is the 'last process' of v in the third case, and w itself in the other two.
 
 `.book` returns:
@@ -279,8 +279,10 @@ A process that takes the 'edit lock' deletes every `.<uuid>.tmp` of the root 'fs
 A lock is a lock of the operating system on the 'lock file' of the data project: a shared lock for a 'read lock', an exclusive lock for the 'edit lock'.
 The 'lock file' of a data project is `locks/<hash>.lock` in the manager folder, where `<hash>` is the SHA-256 of the `base16` (see Info files in ControllersDesign) of the absolute path of the 'fsFolder' of the data project, in hexadecimal.
 `.locked` can try its locks one after the other, and when one of them is held by another 'process', release those that it took, wait for that one, and try all of them again.
-A 'process' can write in a file of `locks` named after that 'process', before it waits, the locks or the 'process' that it waits for, and delete that file after the wait and before it releases a lock; a `.lockedUpTo` that gave up leaves a mark in that folder until a lambda starts, and `.book` reads that mark only when the file is missing.
-`.book` can follow those files from its 'process' to the 'last process': the locks that the 'last process' waits for are up to date when this `.locked` holds all of them.
-A `.locked` can write the name of the 'last process' in the 'lock file' before it releases a booked lock: any other 'process' that takes that lock releases it at once and waits, as long as the named 'process' runs and waits.
+The 'process' that starts a 'process' w can create the 'wait file' of w before w starts: a file of `locks`, or of a temporary folder when no data project is mounted, whose name starts with the name of the 'wait file' of its starter.
+w can hold a lock of the operating system on a byte of its 'wait file' while w runs, and end at once when that file is missing: w and every 'process' that w started have ended when nobody holds a lock of those files, and then they are deleted.
+While w waits, its 'wait file' can hold what w waits for: locks, a 'process' or an event; w takes that away after it takes the locks and before it releases them.
+`.book` can follow the 'wait files' from its 'process' to the 'last process': what they say of the locks that this `.locked` holds is up to date.
+For each booked lock, `.locked` can create a file of `locks` naming the lock, its mode and the wait of the 'last process', before it releases the lock: another 'process' that takes the lock in an incompatible mode releases it at once, as long as that wait lasts.
 A process creates a missing 'lock file'.
-When the manager starts, the manager deletes every file of `locks` that is not the 'lock file' of a registered project nor the file of a running 'process', unless a process holds a lock of it.
+When the manager starts, the manager deletes every file of `locks` that is not the 'lock file' of a registered project, unless a process holds a lock of it.
