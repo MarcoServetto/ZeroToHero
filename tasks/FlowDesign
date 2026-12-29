@@ -272,7 +272,7 @@ _MergeFrom: { #[E:*,K](a: mut List[mut _Keyed[E,K]], i: Nat, b: mut List[mut _Ke
   i == (a.size) ?[mut List[mut _Keyed[E,K]]]{
     .then -> j == (b.size) ?[mut List[mut _Keyed[E,K]]]{ .then -> res.list; .else -> _MergeFrom#(a, i, b, j + 1, k, res.addAnd(b.get j)) };
     .else -> j == (b.size) ?[mut List[mut _Keyed[E,K]]]{ .then -> _MergeFrom#(a, i + 1, b, j, k, res.addAnd(a.get i)); .else ->
-      a.get(i).key <= (b.get(j).key.close) ?[mut List[mut _Keyed[E,K]]]{
+      a.get(i).key <= (b.get(j).key.self) ?[mut List[mut _Keyed[E,K]]]{
         .then -> _MergeFrom#(a, i + 1, b, j, k, res.addAnd(a.get i));
         .else -> _MergeFrom#(a, i, b, j + 1, k, res.addAnd(b.get j)) } } } } }
 _MaxMerges: { #[E:*,K]: _TreeMerge[E,K] -> {a, b -> _MaxPick#(a.getFirst.key <=> (b.getFirst.key, { .lt -> 0; .eq -> 1; .gt -> 2 }), a, b)} }
@@ -293,7 +293,7 @@ _DistinctStep: { #[E:*,K](keys: mut Var[read List[read _HashedKey[K]]], kept: mu
   _KeepNew#(keys, o) ?{ .then -> kept.get.add(e); .else -> Void } }
 _KeepNew: { #[K](keys: mut Var[read List[read _HashedKey[K]]], o: read OrderHash[K]): Bool -> _KeepHashed#(keys, o, o.hash) }
 _KeepHashed: { #[K](keys: mut Var[read List[read _HashedKey[K]]], o: read OrderHash[K], h: Nat): Bool ->
-  keys.get.seqFlow.any{kk -> kk.hash == h ?{ .then -> o == (kk.key.close); .else -> False }} ?{
+  keys.get.seqFlow.any{kk -> kk.hash == h ?{ .then -> o == (kk.key.self); .else -> False }} ?{
     .then -> False;
     .else -> Block#(keys.set(keys.get +> (_HashedKeys#[K](h, o))), True) } }
 _Append: { #[E:*](xs: mut List[E], b: read ToFlow[E]): mut List[read/imm E] -> Flows#[read ToFlow[E]](xs, b).flatMap[E](read F[read ToFlow[E], read ToFlow[E]]{c -> c}).list }
@@ -1317,7 +1317,7 @@ Both keep, for each class of elements ranked together, the one with the smallest
 `distinct` is not a fence: each element is sent downstream as soon as it is found new. `distinctMut` is a fence: it sends nothing downstream until it has received every element.
 The difference is observable: `.distinct by .filter p .first` runs the stages before it on the elements up to the first passing `p`, `.distinctMut by .filter p .first` on every element; `map f .distinct by .map g` throws an exception of `g` at a smaller index where `map f .distinctMut by .map g` throws one of `f` at a greater index.
 
-A stage sends an element downstream or keeps it, never both. `distinct` keeps the key `by#e .close`, a `read K` that with `by` an identity, as `{::}`, is the element itself seen through `read`; so it sends its elements downstream as `read` or `imm`, as `flatMap` does: no stage after it can mutate what a kept key aliases, the stages before it are finished with it, and nothing else in the flow reaches it. After a `distinct` the elements are `read` or `imm` for every rule that cares. `distinctMut` keeps the elements `mut`, so it may send none of them downstream while it still compares with their keys: it decides everything inside the one call of `allToAll`, as `max` and `sortDistinct` do, and no key outlives the call.
+A stage sends an element downstream or keeps it, never both. `distinct` keeps the key `by#e .self`, a `read K` that with `by` an identity, as `{::}`, is the element itself seen through `read`; so it sends its elements downstream as `read` or `imm`, as `flatMap` does: no stage after it can mutate what a kept key aliases, the stages before it are finished with it, and nothing else in the flow reaches it. After a `distinct` the elements are `read` or `imm` for every rule that cares. `distinctMut` keeps the elements `mut`, so it may send none of them downstream while it still compares with their keys: it decides everything inside the one call of `allToAll`, as `max` and `sortDistinct` do, and no key outlives the call.
 
 `_Distinct` places each key with `_KeepNew`: `.hash` once per element, then `==` only with the kept keys of equal hash, in the order they were kept. The hash is what `OrderHashBy` adds over the `OrderBy` of sortDistinct.
 
@@ -2631,7 +2631,7 @@ Similarly, Fearless programs with a few occurrences of hygienics can do more, wi
 **The type system as the reviewer:**\
 The type system blocks what is subtly unsound for exactly the reasons this document is about, and it does so before the writer or the reader of a desugaring sees the problem; neither of us saw any of the ones below until the compiler refused the code. A desugaring that does not typecheck is the first place to suspect the design, not the type system. The cases this document met:
 - a `mutH` binding can not be captured by any literal: a `down.push#` to the hygienic sink inside a `|>`, `.match`, `.thenDo` or `? {}` literal is rejected, and the shape that is accepted is the one under **Using the sink and the state of `actorMut`**;
-- the hygienic state takes only `iso` and `imm` values: a key `by#e .close` is a `read K` and, with `by` an identity, the element itself; keeping it while the element flows on `mut` reads what the stage after may be mutating. This one refusal gives the fences their single core method (`allToAll`) and splits `distinct` from `distinctMut`;
+- the hygienic state takes only `iso` and `imm` values: a key `by#e .self` is a `read K` and, with `by` an identity, the element itself; keeping it while the element flows on `mut` reads what the stage after may be mutating. This one refusal gives the fences their single core method (`allToAll`) and splits `distinct` from `distinctMut`;
 - a `mut` lambda passed to `Repr.mutate` may capture `mut` bindings, and the inner entity still can not leave through them: `acc.add(c.get)` compiles and `acc.add(c)` does not;
 - no Fearless code can stop a call at a `down.push#`, so a rule that did so was not a semantics, and the call completes;
 - a fence that runs its lambda as it receives the elements (**for and forEach**) is making speculative calls, whose exceptions are held like any other.
