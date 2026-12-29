@@ -70,13 +70,14 @@ A write inside a 'folder' induced by an 'fsFile' rewrites that 'fsFile'.
 A path is the list of the 'folder' names, then the name of the 'resource'.
 `.paths` gives the names of the 'resources' in the 'folder' at the path, sorted; the empty path is the root 'folder'.
 A 'folder' name is a 'valid segment' (see FolderShapesDesign).
-A 'file' name is a 'valid file name' (see FolderShapesDesign) whose extension is not `zip` or `fearless`.
+A 'file' name is a 'valid file name' (see FolderShapesDesign) whose extension is not `zip`.
+In the root 'folder', the extension of a 'file' is not `fearless`: the 'fsFile' with extension `fearless` in the root 'fsFolder' marks the data project, and is not a 'resource'.
 The names of a written path, joined with `/`, are at most 200 characters long.
 A write replaces the 'file' at the path, or creates the 'file' together with the missing 'folders' of the path.
 TODO: a delete that leaves the root 'folder' empty also deletes the root 'fsFolder'.
 TODO: a write after a delete that removed the 'fsFile' `x.zip` creates the 'fsFolder' `x`, not `x.zip`: whether a write keeps the zip is to be decided.
 
-A delete deletes a 'file', or a 'folder' with every 'resource' in the 'folder', the 'fsFiles' and 'fsFolders' whose name starts with ".", and the 'fsFiles' with extension `fearless`; then the delete deletes the 'folders' other than the root 'folder' that the delete leaves empty, and the 'fsFiles' that induce them.
+A delete deletes a 'file', or a 'folder' with every 'resource' in the 'folder', and the 'fsFiles' and 'fsFolders' whose name starts with "."; then the delete deletes the 'folders' other than the root 'folder' that the delete leaves empty, and the 'fsFiles' that induce them.
 These are deterministic errors:
 - a path that is not valid;
 - a path of `.paths`, of `.read` or of a delete that names no 'resource';
@@ -85,6 +86,12 @@ These are deterministic errors:
 - a delete of the empty path.
 
 A DataRead type with no data project given to the main, a root 'fsFolder' that can not be reached, a 'resource' that exists but can not be read or changed, and a 'folder' holding an 'entry' that breaks a 'shape rule' (see Shape rules in FolderShapesDesign) are non deterministic errors.
+
+An edit that does not finish can leave a 'leftover': a hidden `.<uuid>.tmp` in the root 'fsFolder' (see Implementation notes).
+Each edit, and each compile of the data project, first deletes the 'leftovers' of the data project.
+When a 'leftover' can not be deleted, the data project is not valid, as when the data project holds a file `fooBar.txt`:
+- each edit is a non deterministic error that names the 'leftover';
+- the compile of the data project ends with an error that names the 'leftover'.
 
 ```
 A (greet.Diary->diary) in hello.mounts.
@@ -97,7 +104,7 @@ F The folder of diary holds diary.fearless, .notes.txt and y2026/today.txt.
 A (greet.Diary->diary) in hello.mounts.
 B The folder of diary holds diary.fearless, sub/notes.fearless and sub/notes2.txt; diary is not 'invalid'.
 C A main of hello calls sys.sync.edit(Diary).paths(List#(`sub`)).
-D The call returns only `notes2.txt`.
+D The call returns `notes.fearless` and `notes2.txt`.
 ```
 
 ## Processes
@@ -185,7 +192,7 @@ sys.sync.edit(Diary).delete(Lists#("a.txt"))        ok
 sys.sync.edit(Music).delete(Lists#("a.txt"))        error: the lambda holds only a read lock of Music
 sys.sync.read(Notes).paths({})                      error: the lambda holds no lock of Notes
 sys.sync.locked({}, Lists#(Diary), {..})            error, also for .lockedUpTo
-cursor#, .await, .awaitUpTo                         error, for a cursor of sys.manager.follow or .changes: the followed process could wait for Diary
+cursor#, .tryGet, .await, .awaitUpTo                error, for a cursor of sys.manager.follow or .changes: the followed process could wait for Diary
 sys.sync.start(Upper, Infos.msg "a", {})            ok: the new process has none of the locks of this lambda
 sys.manager.run("world", "a.Main")                  ok: it does not wait for the end of a.Main
 ```
@@ -276,7 +283,7 @@ Every change is a `Mount` or an `Unmount`.
 An edit builds what the edit adds as a hidden 'fsFile' or 'fsFolder' `.<uuid>.tmp` in the root 'fsFolder': the new 'fsFile', the rewritten zip, or the missing 'fsFolders' holding the new 'fsFile'.
 Then the edit moves the `.<uuid>.tmp` to its place with one rename.
 A delete first renames what the delete deletes to a `.<uuid>.tmp` in the root 'fsFolder'.
-A process that takes the 'edit lock' deletes every `.<uuid>.tmp` of the root 'fsFolder'.
+A `.<uuid>.tmp` that a process finds when the process takes the 'edit lock' is a 'leftover'.
 The 'lock file' of a data project is `locks/<hash>.lock` in the manager folder, where `<hash>` is the SHA-256 of the `base16` (see Info files in ControllersDesign) of the absolute path of the 'fsFolder' of the data project, in hexadecimal. A process creates a missing 'lock file'.
 The 'lock table' is one file, `locks/table` in the manager folder, or in a folder of the logs of the program when no data project is mounted.
 It has one line for each 'process' that runs or that has a running descendant: its number, the number of its starter, the locks that it holds, what it waits for, which of these waits are booked, and the last wait that gave up.
