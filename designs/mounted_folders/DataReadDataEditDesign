@@ -213,18 +213,16 @@ sys.sync.locked({}, Lists#(Diary), {Block#
   })
 ```
 `.book` waits until w has ended or is 'stuck'.
-w is 'stuck' in one of these cases, also when w still does something else in parallel:
-- w waits for locks that other 'processes' hold: of an 'operation', or all the locks of a `.locked` or `.lockedUpTo`;
+w is 'stuck' in one of these cases:
+- w can not take now the locks that w waits for: of an 'operation', or all the locks of a `.locked` or `.lockedUpTo`;
 - w waits for an event of a cursor of `sys.manager.follow` or `.changes`;
 - w waits in a `.locked` or `.lockedUpTo` for a 'process' v of its list, and v is 'stuck'.
-While w waits for nothing else, a `.lockedUpTo` that gave up, and a cursor that gave no event, count as still waiting, until a lambda of w starts or a cursor of w gives an event: so a w that tries again and again is 'stuck' too.
+A w that computes is not 'stuck', also in a lambda, in its own `.book`, and after a `.lockedUpTo` that gave up. A w that tries again and again, with `.lockedUpTo` or by asking a cursor that has no event, is 'stuck' at each try.
 The 'last process' of a 'stuck' w is the 'last process' of v in the third case, and w itself in the other two.
 
 `.book` returns:
 - `.ended`, with the `Info` of w; it throws the error of w when w ended with an error;
-- `.booked`, when all these hold:
-  - w has only one wait that is 'stuck', and so has the 'last process';
-  - the 'last process' is waiting for locks now, not in a `.lockedUpTo` that gave up;
+- `.booked`, when the 'last process' waits for locks, and all these hold:
   - I hold each of those locks, in the same mode or as the 'edit lock';
   - none of those locks is booked, in an incompatible mode, for another 'process';
 - `.notBooked`, when w is 'stuck' in any other way.
@@ -240,7 +238,8 @@ waits for .locked(Lists#(v1, v2), ..), v1 computes, v2 is stuck     waits: w wai
 waits for .locked(Lists#(v), {}, Lists#(Notes), ..), v waits to edit Diary    .booked, for v
 tries .lockedUpTo(Duration.seconds 0, Lists#(v), ..) in a loop, v waits to edit Diary    .booked, for v
 is in sys.sync.book(v)                                              waits: that .book returns as soon as v is stuck
-tries .lockedUpTo(Duration.seconds 0, {}, {}, Lists#(Diary), ..) in a loop    .notBooked
+tries .lockedUpTo(Duration.seconds 0, {}, {}, Lists#(Diary), ..) in a loop    .notBooked: w never waits for Diary
+tried .lockedUpTo(..) once, gave up, and computes                   waits
 ```
 
 After `.booked`, when my `.locked` releases the locks, the 'last process' takes all the locks that it waits for, before any 'process' takes an incompatible lock.
@@ -285,14 +284,43 @@ Then the edit moves the `.<uuid>.tmp` to its place with one rename.
 A delete first renames what the delete deletes to a `.<uuid>.tmp` in the root 'fsFolder'.
 A `.<uuid>.tmp` that a process finds when the process takes the 'edit lock' is a 'leftover'.
 The 'lock file' of a data project is `locks/<hash>.lock` in the manager folder, where `<hash>` is the SHA-256 of the `base16` (see Info files in ControllersDesign) of the absolute path of the 'fsFolder' of the data project, in hexadecimal. A process creates a missing 'lock file'.
-The 'lock table' is one file, `locks/table` in the manager folder, or in a folder of the logs of the program when no data project is mounted.
-It has one line for each 'process' that runs or that has a running descendant: its number, the number of its starter, its 'bell', the locks that it holds, what it waits for, which of these waits are booked, and the last wait that gave up.
-A 'process' reads and changes the 'lock table' only while it holds a lock of the operating system on one byte of that file: so each change is seen by the others as a whole, and each rule of the sections above is one change.
-Each 'process' holds, while it runs, a lock of the operating system on another byte of that file, its 'bell'. The number of this byte is in its line: when nobody holds this lock, that 'process' has ended.
-A 'process' that changes its line takes a new 'bell' in the same change, and then releases the old one.
-A 'process' that changes the 'lock table' first removes what the ended 'processes' held and waited for; a 'process' whose starter has ended can not change the 'lock table', and ends at once.
-A 'process' can write the new 'lock table' in the half of the file that does not hold the last one, with a turn and a checksum: a 'process' ended in the middle leaves the last one as it was.
-A 'process' that takes a lock in the 'lock table' takes in the same change a lock of the operating system on the 'lock file' of that data project, shared for a 'read lock' and exclusive for the 'edit lock': 'fearlessManager' looks only at the 'lock files'. When 'fearlessManager' has the 'lock file', the 'process' waits.
-A 'process' p that waits must not look at the 'lock table' again and again. p can wait in the operating system for the lock of the 'bell' of the first 'process' that is in the way, release that lock at once, and then look at the 'lock table' again.
-p can look at the 'lock table' every few milliseconds only when no 'bell' tells p that something changed: when 'fearlessManager' holds the 'lock file', when a 'process' is starting or ending, and when p is in a `.book` of a 'process' whose wait is for locks that nobody holds.
-A stack overflow, a full memory or an interruption of the program must not leave a lock taken: one thread of the library can make all the changes, and a release that can not be made at once, because the memory is full, is made a moment later.
+Nothing is written in a 'lock file': it has three locks of the operating system, on different bytes: the 'family lock', the 'own lock' and the 'seat'. Each one is shared for a 'read lock' and exclusive for the 'edit lock'.
+A 'process' that holds the lock of a data project has all three. Only the first two decide who can take it. 'fearlessManager' locks the whole 'lock file', shared, while it reads the data project.
+The 'turn' is one more lock of the operating system, on one byte of the file `locks/processes`. A 'process' has the 'turn' only while it tries to take locks, so a try never fails because of another try.
+
+A 'process' p that wants locks repeats this:
+- p takes the 'turn'. For each lock p tries the 'family lock' and then the 'own lock'. When one can not be taken, p releases all those that it took. Then p releases the 'turn'.
+- When p has all of them, p also takes their 'seats', and stops.
+- When the time of a `.lockedUpTo` has passed, p gives up.
+- p waits in the operating system for the 'seat' of the first one that p could not take, releases it at once, and tries again, at most once every 10 milliseconds.
+p never waits in the operating system for another lock than a 'seat': for each other one p tries again after a millisecond. An operating system can refuse a wait that looks like a circle of 'processes', and nobody that waits for a 'seat' has something that others wait for.
+A wait for a 'seat' can not be stopped: after a `.lockedUpTo` that gave up it goes on in its own thread, and it does not disturb the next tries of p.
+
+A 'process' and each 'process' that it started talk through the pipes that they already have: the standard input and the error output of the one that was started. In what follows I started w.
+```
+in my lambda, .book:     I -> w    "book n": the locks of my lambda, without those that are booked for others; one that is booked to read is still there, to read
+w, 'stuck':              w -> I    "yes n": the locks that w waits for, or "no n"
+at the end of my lambda: I release the 'own lock' and the 'seat' of each lock of a "yes", keep its 'family lock', and release all the others
+                         I -> w    "yours n"
+w takes those 'own locks', without the 'family locks'
+                         w -> I    "taken n"
+I release a 'family lock' when nobody that I booked for it is left, and w takes it
+```
+w looks for a "book n" only after a try that failed. So w never answers while its locks are free, and never while w computes.
+w answers "yes n" when all the locks that w waits for are in "book n", else "no n". A `.lockedUpTo` that gives up, a wait for an event, and a cursor that has no event answer "no n".
+When w does not need the locks of a "yes n" any more, w says "not n": after a `.lockedUpTo` that gave up, after an error, and when w took the locks by itself.
+A w that waits for a 'process' v of its list sends v its own "book" once for each "book n" of mine, and passes on the answer of v, also when it comes only at a later try.
+A "book" takes the place of the one before it, when that one has no answer yet. So when w asks v also for itself, w sends v again the "book" for me at its next wait for v.
+w passes on "yours", "taken" and "not" at once, also while w computes. When v ends, w says "not n".
+Each "yes n" is remembered by both until "taken n", "not n", or the end of w: a later "book" does not change it. w answers "no n" when an earlier "yes" for the same lock is for another 'process' below w.
+A "yours n" after a "not n" does nothing.
+While I keep a 'family lock' for a 'process' below me, I can not take that lock again.
+When w ends I release the 'family locks' that I kept for w. When I end, the operating system releases them, and w is ended.
+
+'w has ended' needs that each 'process' below w has ended too. Each 'process' that was started holds, while it runs, a shared lock of the operating system on its own byte and on the byte of each 'process' above it, in the file `locks/processes`. The number of its byte is made of its process number and the time of its start.
+w has ended when its operating system process has ended and I could take the exclusive lock of its byte.
+A new 'process' takes these locks, says its number to the one that started it, and starts its main only after an answer: so a main never starts below a 'process' that has ended.
+The file `locks/processes` is in the manager folder, or in a folder of the logs of the program when no data project is mounted. Nothing is written in it.
+The threads that read the messages go on when the memory is full, and lose no message. A 'process' whose thread for the standard input can not go on ends.
+
+A stack overflow, a full memory or an interruption of the program must not leave a lock taken: one thread of the library can take and release all the locks, and a release that can not be made at once, because the memory is full, is made a moment later.
