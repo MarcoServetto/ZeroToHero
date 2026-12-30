@@ -1,0 +1,330 @@
+Modules: disk, shape
+
+Characters: folder, zip, paths, write, delete
+
+NonTerminals: Content, Item, Items, Holder, Node, Use, Strs, Names
+
+//The files and folders of a data project, with the names that a program uses: (Str ↦ zip([Items])) is the zip file that has Str ++ ".zip" as name.
+//A name that starts with "." is hidden: no program sees it.
+Grammar:
+old, new in Content
+Strs ::= Str1 .. Strn
+Holder ::= folder | zip
+Node ::= Content | Holder([Items])
+Item ::= (Str ↦ Node)
+Items ::= Item1 .. Itemn
+Names ::= {Str1 ,.., Strn}
+Use ::= paths([Strs]) | read([Strs]) | write([Strs],Content) | delete([Strs])
+
+Characters: hasTwice
+
+Signature: hasTwice([Item1 .. Itemn]) holds
+
+Notation: hasTwice([Item1 .. Itemn (Str ↦ _Node) Item'1 .. Item'm (Str ↦ _Node) Item''1 .. Item''k]) holds
+
+Well formedness:
+in Items ::= Item1 .. Itemn : not(hasTwice([Item1 .. Itemn]) holds)
+
+Characters: isItemOf, with, dropping, at, isHidden, visibleAt, needsLock
+
+Signature: Item isItemOf [Items] holds
+
+Notation: Item isItemOf [_Items Item _Items] holds
+
+Signature: [Items] dropping Str ≝ [Items']
+
+Notation: [Items (Str ↦ _Node) Items'] dropping Str ≝ [Items Items']
+
+Signature: [Items] with (Str ↦ Node) ≝ [Items']
+
+Notation: [Items (Str ↦ _Node) Items'] with (Str ↦ Node) ≝ [Items (Str ↦ Node) Items']
+
+Notation: [Items] with (Str ↦ Node) ≝ [Items (Str ↦ Node)] where:
+- not((Str ↦ _Node) isItemOf [Items] holds)
+
+Signature: at(Node,[Strs]) ≝ Node'
+
+Notation: at(Node,[]) ≝ Node
+
+Notation: at(_Holder([Items]),[Str Strs]) ≝ at(Node,[Strs]) where:
+- (Str ↦ Node) isItemOf [Items] holds
+
+Signature: isHidden(Str) holds
+
+Notation: isHidden(Str) holds where:
+- typed(Str) ≡ ["." _TypedStr]
+
+Characters: isMark
+
+//The file with extension "fearless" of the root marks the data project, and no program sees it.
+Signature: isMark([Strs],Str) holds
+
+Notation: isMark([],Str) holds where:
+- typed(Str) ≡ [_TypedStr "." "f" "e" "a" "r" "l" "e" "s" "s"]
+
+//sys.sync.read(data).paths(path) gives these names, sorted.
+Signature: Str ∈ visibleAt(Node,[Strs]) holds
+
+Notation: Str ∈ visibleAt(Node,[Strs]) holds where:
+- at(Node,[Strs]) ≡ _Holder([Items])
+- (Str ↦ _Node) isItemOf [Items] holds
+- not(isHidden(Str) holds)
+- not(isMark([Strs],Str) holds)
+
+Characters: written, deleted
+
+//A write makes the missing folders. It has no value when a name before the last one is a file, or when the last one is a folder.
+Signature: written(Node,[Strs],Content) ≝ Node'
+
+Notation: written(Holder([Items]),[Str],Content) ≝ Holder([Items']) where:
+- not((Str ↦ _Holder([_Items])) isItemOf [Items] holds)
+- [Items] with (Str ↦ Content) ≡ [Items']
+
+Notation: written(Holder([Items]),[Str Str' Strs],Content) ≝ Holder([Items']) where:
+- (Str ↦ Node) isItemOf [Items] holds
+- written(Node,[Str' Strs],Content) ≡ Node'
+- [Items] with (Str ↦ Node') ≡ [Items']
+
+Notation: written(Holder([Items]),[Str Str' Strs],Content) ≝ Holder([Items']) where:
+- not((Str ↦ _Node) isItemOf [Items] holds)
+- written(folder([]),[Str' Strs],Content) ≡ Node'
+- [Items] with (Str ↦ Node') ≡ [Items']
+
+//A delete also deletes the folders and the zip files that it leaves empty, except the root.
+//later: a delete that leaves the root empty also deletes the root folder.
+//later: whether a write after a delete that removed x.zip makes x.zip again; now it makes the folder x.
+Signature: deleted(Node,[Strs]) ≝ Node'
+
+Notation: deleted(Holder([Items]),[Str]) ≝ Holder([Items']) where:
+- [Items] dropping Str ≡ [Items']
+
+Notation: deleted(Holder([Items]),[Str Str' Strs]) ≝ Holder([Items']) where:
+- (Str ↦ Node) isItemOf [Items] holds
+- deleted(Node,[Str' Strs]) ≡ _Holder([])
+- [Items] dropping Str ≡ [Items']
+
+Notation: deleted(Holder([Items]),[Str Str' Strs]) ≝ Holder([Items']) where:
+- (Str ↦ Node) isItemOf [Items] holds
+- deleted(Node,[Str' Strs]) ≡ Node'
+- Node' = _Holder([_Item _Items])
+- [Items] with (Str ↦ Node') ≡ [Items']
+
+Story: //old.zip holds only y2025/today.txt
+A fact Node = folder([("diary.fearless" ↦ old) (".notes.txt" ↦ old) ("y2026" ↦ folder([("today.txt" ↦ old)])) ("old" ↦ zip([("y2025" ↦ folder([("today.txt" ↦ old)]))]))])
+B require @visibleAt(Node,[]) ≡ {"old","y2026"}
+B require @visibleAt(Node,["old"]) ≡ {"y2025"}
+B require deleted(Node,["old" "y2025" "today.txt"]) ≡ folder([("diary.fearless" ↦ old) (".notes.txt" ↦ old) ("y2026" ↦ folder([("today.txt" ↦ old)]))])
+
+Story: //a file in a folder that is not the root can have the extension "fearless"
+A fact Node = folder([("diary.fearless" ↦ old) ("sub" ↦ folder([("notes.fearless" ↦ old) ("notes2.txt" ↦ old)]))])
+B require @visibleAt(Node,["sub"]) ≡ {"notes.fearless","notes2.txt"}
+
+Story: //a write in a zip file stays in that zip file; a write in a missing folder makes that folder
+A fact Node = folder([("diary.fearless" ↦ old) ("old" ↦ zip([("a.txt" ↦ old)]))])
+B require written(Node,["old" "a.txt"],new) ≡ folder([("diary.fearless" ↦ old) ("old" ↦ zip([("a.txt" ↦ new)]))])
+B require written(Node,["y2026" "a.txt"],new) ≡ folder([("diary.fearless" ↦ old) ("old" ↦ zip([("a.txt" ↦ old)])) ("y2026" ↦ folder([("a.txt" ↦ new)]))])
+B require not(written(Node,["old" "a.txt" "b.txt"],new) ≡ _Node)
+B require not(written(Node,["old"],new) ≡ _Node)
+
+Story:
+A fact written(Node,[Strs],Content) ≡ Node'
+B require at(Node',[Strs]) ≡ Content
+
+Story:
+A fact deleted(Node,[Strs]) ≡ Node'
+B require not(at(Node',[Strs]) ≡ _Node)
+
+Characters: lengthOf
+
+//the number of characters of the names, joined with "/"
+Signature: lengthOf([Str Strs]) ≝ ℕ
+
+Notation: lengthOf([Str]) ≝ n where:
+- typed(Str) ≡ [UnicodeC1 .. UnicodeCn]
+
+Notation: lengthOf([Str Str' Strs]) ≝ n + ℕ where:
+- typed(Str) ≡ [UnicodeC1 .. UnicodeCn]
+- lengthOf([Str' Strs]) + 1 ≡ ℕ
+
+Story:
+A require lengthOf(["old" "a.txt"]) ≡ 9
+
+Characters: .isFolderName, .isFileName, .node, .isReachable, .canDo, .leftovers, .canDelete, $do, $breaks, isFolderPath, isFilePath, badPath, noResource, notReachable, leftover
+
+Todo: shape.isFolderName(Str)
+
+Todo: shape.isFileName(Str)
+
+Story:
+A require shape.isFolderName("y2026")
+A require not(shape.isFolderName("Y2026"))
+A require not(shape.isFolderName("con"))
+A require shape.isFileName("a.txt")
+A require shape.isFileName("a.tar.gz")
+A require not(shape.isFileName("a"))
+A require not(shape.isFileName("a.zip"))
+
+Terminology isFolderPath([Str1 .. Strn]):
+A fact shape.isFolderName(Str1)
+A ..
+A fact shape.isFolderName(Strn)
+
+Terminology isFilePath([Str1 .. Strn Str]):
+A fact shape.isFolderName(Str1)
+A ..
+A fact shape.isFolderName(Strn)
+A fact shape.isFileName(Str)
+A fact not(isMark([Str1 .. Strn],Str) holds)
+
+Signature: needsLock(Data,Use) ≝ Lock
+
+Notation: needsLock(Data,paths([_Strs])) ≝ (Data ↦ read)
+
+Notation: needsLock(Data,read([_Strs])) ≝ (Data ↦ read)
+
+Notation: needsLock(Data,write([_Strs],_Content)) ≝ (Data ↦ edit)
+
+Notation: needsLock(Data,delete([_Strs])) ≝ (Data ↦ edit)
+
+Todo: disk.node(Data) returns Node
+
+Todo: disk.isReachable(Data)
+
+Todo: disk.canDo(Data,Use)
+
+Todo: disk$do(Data,Use) returns Symbol
+
+Todo: disk$do(Data,Use) throws Symbol
+
+Characters: isValid, gives, void
+
+Terminology isValid(paths([Strs])):
+A fact isFolderPath([Strs])
+
+Terminology isValid(read([Strs])):
+A fact isFilePath([Strs])
+
+Terminology isValid(write([Strs],_Content)):
+A fact isFilePath([Strs])
+A fact lengthOf([Strs]) ≡ ℕ
+A fact ℕ ≤ 200 holds
+
+Terminology isValid(delete([Str Strs])):
+A fact isFolderPath([Str Strs])
+
+Terminology isValid(delete([Strs])):
+A fact isFilePath([Strs])
+A fact lengthOf([Strs]) ≡ ℕ
+A fact ℕ ≤ 200 holds
+
+//Use gives Symbol to the program, and changes Node into Node'.
+Signature: Use gives (Node,Symbol,Node') holds
+
+Notation: paths([Strs]) gives (Node,Set,Node) holds where:
+- at(Node,[Strs]) ≡ _Holder([_Items])
+- @visibleAt(Node,[Strs]) ≡ Set
+
+Notation: read([Strs]) gives (Node,Content,Node) holds where:
+- at(Node,[Strs]) ≡ Content
+
+Notation: write([Strs],Content) gives (Node,void,Node') holds where:
+- written(Node,[Strs],Content) ≡ Node'
+
+Notation: delete([Strs]) gives (Node,void,Node') holds where:
+- deleted(Node,[Strs]) ≡ Node'
+
+Characters: isEdit
+
+Terminology isEdit(Use):
+A fact needsLock(_Data,Use) ≡ (_Data ↦ edit)
+
+Story:
+A fact isValid(Use)
+A fact disk.canDo(Data,Use)
+A fact disk.node(Data) returns Node
+A fact Use gives (Node,Symbol,Node') holds
+B action require disk$do(Data,Use) returns Symbol
+C after disk.node(Data) returns Node'
+
+//badPath and noResource are deterministic errors, notReachable and leftover are non deterministic errors.
+Story:
+A fact not(isValid(Use))
+B action require disk$do(Data,Use) throws badPath
+
+Story:
+A fact isValid(Use)
+A fact not(disk.canDo(Data,Use))
+B action require disk$do(Data,Use) throws notReachable
+
+Story:
+A fact isValid(Use)
+A fact disk.canDo(Data,Use)
+A fact disk.node(Data) returns Node
+A fact not(Use gives (Node,_Symbol,_Node) holds)
+B action require disk$do(Data,Use) throws noResource
+
+//disk$breaks(Data,Use): the main ends during disk$do(Data,Use), in any way.
+Todo: disk$breaks(Data,Use)
+
+//hidden files and folders of the root, that an edit left when the main ended during that edit, or when that edit threw an error
+Todo: disk.leftovers(Data) returns Names
+
+Todo: disk.canDelete(Data,Str)
+
+//Deletes the leftovers of each Data with (Data ↦ edit) in Locks: a process does that when it enters.
+Todo: disk$clean(Locks) returns done
+
+Todo: disk$clean(Locks) throws Symbol
+
+Story: //each file is as before the edit, or as after it
+A fact disk.node(Data) returns Node
+A fact Use gives (Node,_Symbol,Node') holds
+B action disk$breaks(Data,Use)
+C after oneOf {disk.node(Data) returns Node,disk.node(Data) returns Node'}
+
+Story:
+A fact disk.node(Data) returns Node
+A fact Use gives (Node,_Symbol,Node') holds
+B action disk$do(Data,Use) throws _Symbol
+C after oneOf {disk.node(Data) returns Node,disk.node(Data) returns Node'}
+
+Story:
+A fact disk.node(Data) returns Node
+A fact not(isEdit(Use))
+B action disk$do(Data,Use) throws _Symbol
+C after disk.node(Data) returns Node
+
+Terminology isStoppedBy(Locks,Str):
+A fact (Data ↦ edit) ∈ Locks holds
+A fact disk.leftovers(Data) returns Names
+A fact Str ∈ Names holds
+A fact not(disk.canDelete(Data,Str))
+
+Characters: isStoppedBy, $clean
+
+Story:
+A fact (Data ↦ edit) ∈ Locks holds
+B action disk$clean(Locks) returns done
+C after disk.leftovers(Data) returns {}
+
+Story:
+A fact disk.node(Data) returns Node
+B action disk$clean(_Locks) returns done
+C after disk.node(Data) returns Node
+
+Story:
+A fact isStoppedBy(Locks,_Str)
+B action require disk$clean(Locks) throws leftover(Str)
+C after isStoppedBy(Locks,Str)
+
+Story:
+A fact not(isStoppedBy(Locks,_Str))
+B action require disk$clean(Locks) returns done
+
+Axiom: disk.node(Data) returns the files and folders of the data project Data, without its leftovers. For a zipped fearless project, as in designs/manager/FearlessProjectShape, disk.node(Data) returns zip([Items]), with what its zip file holds.
+
+Axiom: disk.isReachable(Data) holds when the root folder of Data can be reached.
+
+Axiom: disk.canDo(Data,Use) holds when the operating system lets the program read and change what Use needs, and no name in it breaks a rule of designs/manager/FearlessProjectShape. paths([Strs]) needs the names in its folder, a Use in a zip file needs that whole zip file, each other Use needs only the names of its path. delete([Strs]) also needs to delete each file and folder below its path.
+
+Axiom: a compile of Data deletes its leftovers, as designs/manager/FearlessProject says.

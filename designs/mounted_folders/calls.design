@@ -1,0 +1,374 @@
+Modules: sync, program
+
+Characters: start, terminate, locked, use, cursor, allows
+
+NonTerminals: Call, Type, Types, Mounts, Body, Lambda
+
+//- locked: .locked and .lockedUpTo;
+//- use(Lock): a read of a data project needs (Data ↦ read), an edit needs (Data ↦ edit);
+//- cursor: #, .tryGet, .await and .awaitUpTo of a cursor of sys.manager.follow or of sys.manager.changes.
+Grammar:
+Call ::= start | terminate | locked | book | use(Lock) | cursor
+Type ::= Str
+Types ::= {Type1 ,.., Typen}
+Mounts ::= {(Type1 ↦ Data1) ,.., (Typen ↦ Datan)}
+Body ::= Lambda | use(Data,Use)
+
+//A Call that Doing does not allow is a deterministic error, also when no other process uses that data project.
+//Everything that is not a Call is allowed: sys.manager.run does not wait for the end of the main that it runs.
+Signature: Doing allows Call holds
+
+Notation: computes allows Call holds where:
+- Call ≠ book
+
+Notation: runs(_Locks) allows Call holds where:
+- Call ∈ {start,terminate,book} holds
+
+Notation: runs(Locks) allows use(Lock) holds where:
+- Locks covers Lock holds
+
+Story: //in the lambda of sys.sync.locked(Lists#(Music), Lists#(Diary), ..)
+A fact Doing = runs({(music ↦ read),(diary ↦ edit)})
+B require Doing allows use((music ↦ read)) holds
+B require Doing allows use((diary ↦ read)) holds
+B require Doing allows use((diary ↦ edit)) holds
+B require not(Doing allows use((music ↦ edit)) holds)
+B require not(Doing allows use((notes ↦ read)) holds)
+B require not(Doing allows locked holds)
+B require not(Doing allows cursor holds)
+
+Characters: locksOf
+
+//The locks that .locked takes: a data project that is named more than once is locked once.
+Signature: Lock ∈ locksOf(Types,Types',Mounts) holds
+
+Notation: (Data ↦ edit) ∈ locksOf(_Types,Types,Mounts) holds where:
+- Type ∈ Types holds
+- (Type ↦ Data) ∈ Mounts holds
+
+Notation: (Data ↦ read) ∈ locksOf(Types,Types',Mounts) holds where:
+- Type ∈ Types holds
+- (Type ↦ Data) ∈ Mounts holds
+- not((Data ↦ edit) ∈ locksOf(Types,Types',Mounts) holds)
+
+Story:
+A fact Mounts = {("a.Music" ↦ music),("a.Diary" ↦ diary),("a.MyDiary" ↦ diary)}
+B require @locksOf({"a.Music","a.Diary"},{"a.MyDiary"},Mounts) ≡ {(music ↦ read),(diary ↦ edit)}
+
+Characters: .world, .mounts, $world, ←, $move, $start, $terminate, $locked, $lockedUpTo, $book, $use, $run, some, empty, notAllowed
+
+Todo: sync.world returns World
+
+Todo: sync.mounts(Process) returns Mounts
+
+Todo: sync$world ← World
+
+Todo: program$run(Lambda,[Infos]) returns Symbol
+
+Todo: program$run(Lambda,[Infos]) throws Symbol
+
+Define program$run(use(Data,Use),[]) returns Symbol:
+A action propagate disk$do(Data,Use) returns Symbol
+
+Story:
+A action sync$world ← World
+B after sync.world returns World
+
+Story:
+A fact sync.world returns World
+B action disk$do(_Data,_Use) returns _Symbol
+C after sync.world returns World
+
+Story:
+A fact sync.world returns World
+B action disk$do(_Data,_Use) throws _Symbol
+C after sync.world returns World
+
+Story:
+A fact sync.world returns World
+B action disk$clean(_Locks) returns done
+C after sync.world returns World
+
+Story:
+A fact sync.world returns World
+B action disk$clean(_Locks) throws _Symbol
+C after sync.world returns World
+
+//Each call of sys.sync makes the World move. A Define waits while its next Move is not possible.
+Define sync$move(Move) returns done:
+A fact sync.world returns World
+A fact World → World' by Move holds
+B action sync$world ← World'
+
+Terminology isAllowed(Process,Call):
+A fact sync.world returns World
+A fact Process does Doing within World holds
+A fact Doing allows Call holds
+
+Terminology isMounted(Process,Type,Data):
+A fact sync.mounts(Process) returns Mounts
+A fact (Type ↦ Data) ∈ Mounts holds
+
+Characters: isAllowed, isMounted
+
+Define sync$start(Process) returns ℕ:
+A fact isAllowed(Process,start)
+B action sync$move(Process starts(ℕ)) returns done
+
+Define sync$terminate(Process,ℕ,Info) returns done:
+A fact isAllowed(Process,terminate)
+B action sync$move(Process terminates(ℕ,Info)) returns done
+
+Define sync$book(Process,ℕ) returns Answer:
+A fact isAllowed(Process,book)
+B action sync$move(Process books(ℕ)) returns done
+C action sync$move(Process gets(Answer)) returns done
+D fact not(Answer = error(_Error))
+
+Define sync$book(Process,ℕ) throws Error:
+A fact isAllowed(Process,book)
+B action sync$move(Process books(ℕ)) returns done
+C action sync$move(Process gets(Answer)) returns done
+D fact Answer = error(Error)
+
+Define sync$book(Process,_ℕ) throws notAllowed:
+A fact not(isAllowed(Process,book))
+
+Define sync$askEvent(Process) returns done:
+A fact isAllowed(Process,cursor)
+B action sync$move(Process asksEvent) returns done
+C action sync$move(Process getsEvent) returns done
+
+Define sync$askEvent(Process) throws notAllowed:
+A fact not(isAllowed(Process,cursor))
+
+Characters: $lambda, $askEvent, isLost
+
+//No data project is mounted on a Type of Types, or the root folder of that data project can not be reached.
+Terminology isLost(Process,{Type1 ,.., Typen}):
+A fact not(isMounted(Process,Typei,_Data))
+
+Terminology isLost(Process,{Type1 ,.., Typen}):
+A fact isMounted(Process,Typei,Data)
+A fact not(disk.isReachable(Data))
+
+//what .locked and .lockedUpTo do after their call
+Define sync$lambda(Process,Body) returns Symbol:
+A action sync$move(Process enters([Infos])) returns done
+B fact isDoing(Process,runs(Locks))
+C action disk$clean(Locks) returns done
+D action program$run(Body,[Infos]) returns Symbol
+E action sync$move(Process leaves) returns done
+
+Define sync$lambda(Process,Body) throws Symbol:
+A action sync$move(Process enters([Infos])) returns done
+B fact isDoing(Process,runs(Locks))
+C action disk$clean(Locks) returns done
+D action program$run(Body,[Infos]) throws Symbol
+E action sync$move(Process leaves) returns done
+
+Define sync$lambda(Process,_Body) throws Symbol:
+A action sync$move(Process enters([_Infos])) returns done
+B fact isDoing(Process,runs(Locks))
+C action disk$clean(Locks) throws Symbol
+D action sync$move(Process leaves) returns done
+
+Define sync$lambda(Process,_Body) throws Error:
+A action sync$move(Process fails(Error)) returns done
+
+//sys.sync.locked(processes, reads, edits, f): Types are the reads, Types' are the edits.
+Define sync$ask(Process,Patience,[Children],Types,Types') returns done:
+A fact isAllowed(Process,locked)
+A fact not(isLost(Process,Types))
+A fact not(isLost(Process,Types'))
+A fact sync.mounts(Process) returns Mounts
+A fact @locksOf(Types,Types',Mounts) ≡ Locks
+B action sync$move(Process asks(Patience,[Children],Locks)) returns done
+
+Define sync$ask(Process,_Patience,_Symbol,_Types,_Types) throws notAllowed:
+A fact not(isAllowed(Process,locked))
+
+Define sync$ask(Process,_Patience,_Symbol,Types,_Types) throws notReachable:
+A fact isAllowed(Process,locked)
+A fact isLost(Process,Types)
+
+Define sync$ask(Process,_Patience,_Symbol,_Types,Types) throws notReachable:
+A fact isAllowed(Process,locked)
+A fact isLost(Process,Types)
+
+Characters: $ask
+
+Define sync$locked(Process,[Children],Types,Types',Body) returns Symbol:
+A action propagate sync$ask(Process,forever,[Children],Types,Types') returns done
+B action propagate sync$lambda(Process,Body) returns Symbol
+
+//Patience is aWhile, or now when the time is not positive.
+Define sync$lockedUpTo(Process,Patience,[Children],Types,Types',Body) returns some(Symbol):
+A action propagate sync$ask(Process,Patience,[Children],Types,Types') returns done
+B action propagate sync$lambda(Process,Body) returns Symbol
+
+Define sync$lockedUpTo(Process,Patience,[Children],Types,Types',_Body) returns empty:
+A action sync$ask(Process,Patience,[Children],Types,Types') returns done
+B action sync$move(Process givesUp) returns done
+
+//Outside of a lambda, one Use is a .locked for only that Use.
+Define sync$use(Process,Type,Use) returns Symbol:
+A fact isAllowed(Process,locked)
+A fact isMounted(Process,Type,Data)
+A fact not(isEdit(Use))
+B action propagate sync$locked(Process,[],{Type},{},use(Data,Use)) returns Symbol
+
+Define sync$use(Process,Type,Use) returns Symbol:
+A fact isAllowed(Process,locked)
+A fact isMounted(Process,Type,Data)
+A fact isEdit(Use)
+B action propagate sync$locked(Process,[],{},{Type},use(Data,Use)) returns Symbol
+
+Define sync$use(Process,Type,Use) returns Symbol:
+A fact not(isAllowed(Process,locked))
+A fact not(isLost(Process,{Type}))
+A fact isMounted(Process,Type,Data)
+A fact needsLock(Data,Use) ≡ Lock
+A fact isAllowed(Process,use(Lock))
+B action propagate disk$do(Data,Use) returns Symbol
+
+Define sync$use(Process,Type,Use) throws notAllowed:
+A fact not(isLost(Process,{Type}))
+A fact isMounted(Process,Type,Data)
+A fact needsLock(Data,Use) ≡ Lock
+A fact not(isAllowed(Process,use(Lock)))
+
+Define sync$use(Process,Type,_Use) throws notReachable:
+A fact isLost(Process,{Type})
+
+Terminology isDoing(Process,Doing):
+A fact sync.world returns World
+A fact Process does Doing within World holds
+
+Characters: isDoing
+
+Story: //the lambda can start, end and book processes, and use data projects: it still holds its locks
+A fact isDoing(Process,runs(Locks))
+B action program$run(_Body,_Symbol) returns _Symbol
+C after isDoing(Process,runs(Locks))
+
+Story:
+A fact isDoing(Process,runs(Locks))
+B action program$run(_Body,_Symbol) throws _Symbol
+C after isDoing(Process,runs(Locks))
+
+Story:
+A action sync$start(Process) returns ℕ
+B after isDoing(Process / ℕ,computes)
+
+Story: //the process that my process started ends too, and Diary is free
+A fact sync.world returns world([(me ↦ computes) (me / 1 ↦ computes) (me / 1 / 1 ↦ runs({(diary ↦ edit)}))],[])
+B action require sync$terminate(me,1,hello) returns done
+C after sync.world returns world([(me ↦ computes) (me / 1 ↦ ended(info(hello)))],[])
+
+Story:
+A fact isDoing(Process,runs(_Locks))
+B action require sync$locked(Process,[_Children],_Types,_Types,_Body) throws notAllowed
+
+Story:
+A fact isDoing(Process,runs(_Locks))
+B action require sync$lockedUpTo(Process,_Patience,[_Children],_Types,_Types,_Body) throws notAllowed
+
+Story:
+A fact isDoing(Process,computes)
+B action require sync$book(Process,_ℕ) throws notAllowed
+
+Story:
+A fact isDoing(Process,runs(_Locks))
+B action require sync$askEvent(Process) throws notAllowed
+
+Story:
+A fact sync.world returns world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ ended(info(hello)))],[])
+B action require sync$book(me,1) returns info(hello)
+
+Story:
+A fact sync.world returns world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ ended(error(crash)))],[])
+B action require sync$book(me,1) throws crash
+
+Story: //after a .locked no lock is left, also when its lambda threw an error
+A action sync$locked(Process,[_Children],_Types,_Types,_Body) returns _Symbol
+B after isDoing(Process,computes)
+
+Story:
+A fact isDoing(Process,computes)
+B action sync$locked(Process,[_Children],_Types,_Types,_Body) throws _Symbol
+C after isDoing(Process,computes)
+
+Story:
+A action sync$lockedUpTo(Process,_Patience,[_Children],_Types,_Types,_Body) returns _Symbol
+B after isDoing(Process,computes)
+
+Story:
+A fact isDoing(Process,Doing)
+B action sync$use(Process,_Type,_Use) returns _Symbol
+C after isDoing(Process,Doing)
+
+Story: //in the lambda that holds Diary, Notes can not be read, also when Notes is free
+A fact isDoing(me,runs({(diary ↦ edit)}))
+A fact sync.mounts(me) returns {("a.Diary" ↦ diary),("a.Notes" ↦ notes)}
+A fact disk.isReachable(notes)
+B action require sync$use(me,"a.Notes",paths([])) throws notAllowed
+
+Story: //another process holds Diary
+A fact sync.world returns world([(me ↦ computes) (other ↦ runs({(diary ↦ edit)}))],[])
+A fact sync.mounts(me) returns {("a.Diary" ↦ diary)}
+A fact disk.isReachable(diary)
+B action require sync$lockedUpTo(me,now,[],{},{"a.Diary"},_Body) returns empty
+C after isDoing(me,computes)
+
+Characters: exited, returned, returnedVoid, threw, terminated, killed
+
+NonTerminals: Exit
+
+//How the main of a process ends. The operating system can end a process at any moment.
+Grammar:
+noInfo in Info
+notDeterministic in Error
+Exit ::= returned(Info) | returnedVoid | threw(Error) | terminated(Info) | killed
+
+Signature: exited(Exit) ≝ End
+
+Notation: exited(returned(Info)) ≝ info(Info)
+
+Notation: exited(returnedVoid) ≝ info(noInfo)
+
+Notation: exited(threw(Error)) ≝ error(Error)
+
+Notation: exited(terminated(Info)) ≝ info(Info)
+
+Notation: exited(killed) ≝ error(notDeterministic)
+
+Story:
+A require exited(returnedVoid) ≡ info(noInfo)
+A require exited(killed) ≡ error(notDeterministic)
+
+Axiom: no after line is about a change that comes from outside its Story while that Story happens.
+
+Axiom: the compiler records in the info file of each package its summonable Types, and which of them implement base.DataEdit. The package base has none.
+
+Axiom: a Type is a type that implements base.DataRead. A Type of an edit, and a Type of the edits of .locked, implements base.DataEdit: any other one is a type error. fearlessManager starts a main only when each Type of its project is mounted; a main that a person starts can have no mounts.
+
+Axiom: a read([Strs]) is the call sys.sync.read(data).read(path), and each read of the CapInputCursorNode that it gives. In a read of that CapInputCursorNode noResource is a non deterministic error: another process can have deleted the file.
+
+Axiom: a Process is a running main. A Root is a main that fearlessManager or a person started: a new Root that computes can appear at any moment. When fearlessManager ends, every main and every compilation that fearlessManager started ends.
+
+Axiom: fearlessManager while it reads the data project Data, and a compile of Data, count as a Root that runs({(Data ↦ read)}). The 'edit lock' of designs/manager/FearlessManager is (Data ↦ edit).
+
+Axiom: a process can start any main of its own project. A new process has the first input file, the data projects and the manager of the process that started it. It receives a System with the attenuators of the process that started it, then those given to .with, then those given to .start.
+
+Axiom: only Process can name Process / ℕ: a RunningMain can not reach another process.
+
+Axiom: when no .locked, .lockedUpTo or .book asks for the End of a process, nobody is told that End, also when it is an error.
+
+Axiom: End in Process ends(End) is exited(Exit). Process ends(End) and terminates(ℕ,Info) are the end of a process together with all the processes below it: that Move happens when the last of them has ended.
+
+Axiom: when .terminate or the operating system ends a process in a lambda, the Move leaves of that process happens at once. The processes below it can go on for some seconds.
+
+Axiom: runsOutOfTime happens when the time given to .lockedUpTo has passed. getsEvent happens when an event arrives, or when the time given to that method of the cursor has passed. Every other Move of a process that has a Doing of form asks(..) or books(..) happens soon after it becomes possible, when it stays possible. When many processes can take the same lock, any of them can be the next one.
+
+Axiom: two uses of one data project by one process at the same moment, as those of two stages of a parallel flow, wait for each other as the uses of two processes do. In one lambda, two reads of one data project run together, and an edit of it runs alone.
