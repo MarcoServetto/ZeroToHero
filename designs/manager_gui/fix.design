@@ -1,4 +1,4 @@
-Characters: isIn, isBeside
+Characters: isIn, isVisibleIn, isSiblingOf, nameOf, letterOf, lettersOf, isWithin, lengthIn
 
 Signature: Path isIn Path' holds
 
@@ -8,11 +8,27 @@ Notation: Path / Str isIn Path' holds where:
 Notation: Path unzipped / Str isIn Path' holds where:
 - Path = Path' or Path isIn Path' holds
 
-Signature: Path isBeside Path' holds
+Signature: Path isVisibleIn Path' holds
 
-Notation: Path isBeside Path' / Str holds where:
-- Path isIn Path' / Str' holds
-- Str ≠ Str'
+Notation: Path / Str isVisibleIn Path' holds where:
+- Path = Path' or Path isVisibleIn Path' holds
+- not(isHidden(Str) holds)
+
+Notation: Path unzipped / Str isVisibleIn Path' holds where:
+- Path = Path' or Path isVisibleIn Path' holds
+- not(isHidden(Str) holds)
+
+Signature: Path isSiblingOf Path' holds
+
+Notation: Path / Str isSiblingOf Path / Str' holds
+
+Notation: Path unzipped / Str isSiblingOf Path unzipped / Str' holds
+
+Signature: nameOf(Path) ≝ Str
+
+Notation: nameOf(Path / Str) ≝ Str
+
+Notation: nameOf(Path unzipped / Str) ≝ Str
 
 NonTerminals: Move, Moves
 
@@ -20,7 +36,7 @@ Grammar:
 Move ::= (Path ↦ Tree ⇒ Path')
 Moves ::= Move1 .. Moven
 
-Characters: ⇒, .refuses, .plan, $moveAll, hasRefused, holdsRefused, isKept, moves
+Characters: ⇒, .refuses, .plan, $moveAll, hasRefused, holdsRefused, goesOut, canBeRenamed, isZip, moves, compilesTo
 
 Todo: manager.refuses(Path,Path')
 
@@ -34,8 +50,39 @@ Terminology holdsRefused(Path,Path1):
 A fact manager.refuses(Path,Path2)
 A fact Path2 isIn Path1 holds
 
-Terminology isKept(File):
-A fact disk.at(_Path) returns File
+Todo: gui.fixFolder(Path) returns Path'
+
+Story:
+A fact gui.fixFolder(Path) returns Path'
+A fact nameOf(Path) ≡ Str
+A fact nameOf(Path') ≡ Str'
+B require Path' isSiblingOf Path holds
+B require disk.at(Path') returns nothing
+B require Str' startsWith Str holds
+
+Terminology isZip(Path):
+A fact disk.at(Path unzipped / _Str) returns Tree
+A fact Tree ≠ nothing
+
+Terminology goesOut(Path,Path1,Path2):
+A fact gui.fixFolder(Path) returns Path3
+A fact Path2 isIn Path3 holds
+A fact nameOf(Path1) ≡ Str
+A fact nameOf(Path2) ≡ Str
+
+Terminology canBeRenamed(Path,Path1):
+A fact isFile(Path1)
+A fact not(disk.isDamagedZip(Path1))
+A fact not(isZip(Path1))
+A fact Path2 isSiblingOf Path1 holds
+B action disk$move(Path1,Path2) returns done
+C fact not(holdsRefused(Path,Path2))
+
+Terminology Path compilesTo Version:
+A fact Path isNamed (Name,_Usage)
+B action manager$do(compile(Name)) returns done
+C action manager$tells(Path,ended)
+D fact manager.version(Name) returns Version
 
 Todo: gui.plan(Path) returns [Moves]
 
@@ -52,6 +99,10 @@ E action propagate manager$do(refreshCache) returns done
 Define gui$do(fix(Path)) returns done:
 A fact gui.plan(Path) returns [Move Moves]
 B action person$confirms([Move Moves]) returns no
+
+Story:
+A action person$confirms([(Path1 ↦ Tree1 ⇒ Path'1) .. (Pathn ↦ Treen ⇒ Path'n)]) returns yes
+A during: the person sees each Pathi and each Path'i before the answer.
 
 Define gui$do(fix(Path)) throws changedMeanwhile:
 A fact gui.plan(Path) returns [Move Moves]
@@ -70,30 +121,25 @@ B action propagate gui$moveAll([Moves]) returns done
 
 Aim Story:
 Rejected because the person can lose data: delete a path that manager refuses
-Rejected because the project loses a file that it can keep: move out of the project a path that manager refuses only for its name
 Rejected because the person can not recognise the files: replace a refused name with a generated name like "file_1"
 A fact gui.plan(Path) returns [Moves]
+A fact hasName(Path)
 B action gui$moveAll([Moves]) returns done
-C fact Path isNamed (Name,_Usage)
-D action manager$do(compile(Name)) returns done
-E after manager.version(Name) returns upToDate
+C after Path compilesTo upToDate
 
 Accept Story:
 A fact gui.plan(Path) returns [Moves]
 B action gui$moveAll([Moves]) returns done
 C after not(hasRefused(Path))
 
-Accept Story:
-A fact gui.plan(Path) returns [Moves]
-A fact isKept(File)
-B action gui$moveAll([Moves]) throws _Symbol
-C after isKept(File)
+Story:
+A fact Path isListed
+B require hasOutcome(gui.plan(Path))
 
 Story:
 A fact gui.plan(Path) returns [Moves]
-A fact isKept(File)
-B action gui$moveAll([Moves]) returns done
-C after isKept(File)
+B action person$confirms([Moves]) returns yes
+C after gui.plan(Path) returns [Moves]
 
 Story:
 A fact gui.plan(Path) returns [_Moves (Path1 ↦ Tree ⇒ _Path) _Moves]
@@ -101,9 +147,7 @@ B require disk.at(Path1) returns Tree
 
 Story:
 A fact hasRefused(Path)
-A fact Path isNamed (Name,_Usage)
-B action manager$do(compile(Name)) returns done
-C after not(manager.version(Name) returns upToDate)
+B require not(Path compilesTo upToDate)
 
 Story:
 A fact Path isListed
@@ -113,59 +157,152 @@ B require manager.refuses(Path,Path1)
 
 Story:
 A fact Path isListed
-A fact disk.namesIn(Path / Str) returns {}
-B require manager.refuses(Path,Path / Str)
+A fact Path1 isVisibleIn Path holds
+A fact disk.namesIn(Path1) returns {}
+B require manager.refuses(Path,Path1)
+
+Story:
+A fact Path isListed
+A fact Path1 isVisibleIn Path holds
+A fact disk.isDamagedZip(Path1)
+B require manager.refuses(Path,Path1)
+
+Story:
+A fact manager.refuses(Path,Path1)
+B require Path1 isIn Path holds
+
+Story:
+A fact gui.plan(Path) returns [_Moves (Path1 ↦ _Tree ⇒ Path2) _Moves (Path3 ↦ _Tree ⇒ Path4) _Moves]
+B require Path1 ≠ Path3
+B require Path2 ≠ Path4
+B require not(Path3 isIn Path1 holds)
+
+Story:
+A fact Path moves (Path1 ⇒ Path2)
+B require Path1 isIn Path holds
+
+Story:
+A fact Path moves (Path1 ⇒ Path2)
+A fact not(disk.at(Path2) returns nothing)
+B require disk.isSameFile(Path1,Path2)
 
 Story:
 A fact Path moves (Path1 ⇒ Path2)
 A fact Path2 isIn Path holds
 B require manager.refuses(Path,Path1)
+B require Path1 isSiblingOf Path2 holds
 
 Story:
 A fact Path moves (Path1 ⇒ Path2)
 A fact not(Path2 isIn Path holds)
+B require goesOut(Path,Path1,Path2)
 B require holdsRefused(Path,Path1)
-B require Path2 isBeside Path holds
+B require not(canBeRenamed(Path,Path1))
 
 Story:
-A fact Path moves (_Path / Str ⇒ _Path / Str')
+A fact Path moves (Path1 ⇒ Path2)
+A fact not(Path2 isIn Path holds)
+A fact Path3 isIn Path1 holds
+B require not(canBeRenamed(Path,Path3))
+
+Story:
+A fact Path moves (Path1 ⇒ Path2)
+A fact nameOf(Path1) ≡ Str
 A fact isHidden(Str) holds
+A fact nameOf(Path2) ≡ Str'
 B require isHidden(Str') holds
 
 Story:
-A fact Path moves (_Path / Str ⇒ _Path / Str')
+A fact Path moves (Path1 ⇒ Path2)
+A fact nameOf(Path1) ≡ Str
 A fact not(isHidden(Str) holds)
+A fact nameOf(Path2) ≡ Str'
 B require not(isHidden(Str') holds)
 
-Story:
-A fact disk.at(Path / "Photo (1).JPG") returns File
-A fact disk.at(Path / "photo_1.jpg") returns nothing
-B require Path moves (Path / "Photo (1).JPG" ⇒ Path / "photo_1.jpg")
+Signature: letterOf(UnicodeC) ≝ UnicodeC'
+
+Notation: letterOf(UnicodeC) ≝ UnicodeC' where:
+- (UnicodeC,UnicodeC') ∈ {("A","a"),("B","b"),("C","c"),("D","d"),("E","e"),("F","f"),("G","g"),("H","h"),("I","i"),("J","j"),("K","k"),("L","l"),("M","m"),("N","n"),("O","o"),("P","p"),("Q","q"),("R","r"),("S","s"),("T","t"),("U","u"),("V","v"),("W","w"),("X","x"),("Y","y"),("Z","z"),("a","a"),("b","b"),("c","c"),("d","d"),("e","e"),("f","f"),("g","g"),("h","h"),("i","i"),("j","j"),("k","k"),("l","l"),("m","m"),("n","n"),("o","o"),("p","p"),("q","q"),("r","r"),("s","s"),("t","t"),("u","u"),("v","v"),("w","w"),("x","x"),("y","y"),("z","z"),("0","0"),("1","1"),("2","2"),("3","3"),("4","4"),("5","5"),("6","6"),("7","7"),("8","8"),("9","9")} holds
+
+Signature: lettersOf([TypedStr]) ≝ [TypedStr']
+
+Notation: lettersOf([]) ≝ []
+
+Notation: lettersOf([UnicodeC TypedStr]) ≝ [letterOf(UnicodeC) TypedStr'] where:
+- lettersOf([TypedStr]) ≡ [TypedStr']
+
+Notation: lettersOf([UnicodeC TypedStr]) ≝ lettersOf([TypedStr]) where:
+- not(letterOf(UnicodeC) ≡ _UnicodeC)
+
+Signature: [TypedStr] isWithin [TypedStr'] holds
+
+Notation: [] isWithin [TypedStr] holds
+
+Notation: [UnicodeC TypedStr] isWithin [_TypedStr UnicodeC TypedStr'] holds where:
+- [TypedStr] isWithin [TypedStr'] holds
+
+Signature: lengthIn(Path,Path') ≝ n
+
+Notation: lengthIn(Path,Path) ≝ 0
+
+Notation: lengthIn(Path / Str,Path') ≝ m + n where:
+- lengthIn(Path,Path') ≡ m
+- typed(Str) ≡ [UnicodeC1 .. UnicodeCn]
+
+Notation: lengthIn(Path unzipped / Str,Path') ≝ m + n where:
+- lengthIn(Path,Path') ≡ m
+- typed(Str) ≡ [UnicodeC1 .. UnicodeCn]
 
 Story:
-A fact disk.at(Path) returns Tree
-A fact disk.at(Path') returns nothing
-B action disk$move(Path,Path') returns done
-C after disk.at(Path) returns nothing
-C after disk.at(Path') returns Tree
+A fact Path moves (Path1 ⇒ Path2)
+A fact lengthIn(Path1,Path) ≡ n
+A fact n < 100 holds
+A fact nameOf(Path1) ≡ Str
+A fact nameOf(Path2) ≡ Str'
+A fact typed(Str) ≡ [TypedStr]
+A fact typed(Str') ≡ [TypedStr']
+A fact lettersOf([TypedStr]) ≡ [TypedStr1]
+A fact lettersOf([TypedStr']) ≡ [TypedStr2]
+B require [TypedStr1] isWithin [TypedStr2] holds
 
 Story:
-A fact disk.at(Path) returns Tree
-B action disk$move(_Path,_Path) throws _Symbol
-C after disk.at(Path) returns Tree
+A fact Path isListed
+A fact disk.namesIn(Path) returns {"a.fearless","My Folder"}
+A fact isFile(Path / "a.fearless")
+A fact disk.namesIn(Path / "My Folder") returns {"a.txt"}
+A fact isFile(Path / "My Folder" / "a.txt")
+B require gui.plan(Path) returns [(Path / "My Folder" ↦ folder ⇒ Path / "my_folder")]
+B require not(manager.refuses(Path,Path / "My Folder" / "a.txt"))
 
 Story:
-A fact disk.at(Path) returns Tree
-A fact Tree ≠ nothing
-B require not(disk$move(_Path,Path) returns done)
+A fact Path isListed
+A fact (Str,Str') ∈ {("Photo (1).JPG","photo_1.jpg"),("CON.txt","pcon.txt"),("2024.txt","p2024.txt"),("photo.final.jpg","photo_final.jpg"),(".notes:old",".notes_old")} holds
+A fact disk.namesIn(Path) returns {"a.fearless",Str}
+A fact disk.at(Path / Str) returns File
+B require Path moves (Path / Str ⇒ Path / Str')
+
+Story:
+A fact Path isListed
+A fact disk.namesIn(Path) returns {"a.fearless","a.png","A.png"}
+A fact disk.at(Path / "a.png") returns File
+A fact disk.at(Path / "A.png") returns File'
+B require Path moves (Path / "A.png" ⇒ Path / "a_2.png")
+
+Story:
+A require lettersOf(["A" "-" "1"]) ≡ ["a" "1"]
+A require ["a" "1"] isWithin ["p" "a" "_" "1"] holds
+A require not(["a" "1"] isWithin ["1" "a"] holds)
 
 Story:
 A require home / "a" / "b" isIn home holds
 A require home / "a.zip" unzipped / "b" isIn home / "a.zip" holds
-A require home / "a_fix" / "b" isBeside home / "a" holds
-A require not(home / "a" / "b" isBeside home / "a" holds)
+A require lengthIn(home / "a" / "bc",home) ≡ 3
+A require home / "a" / "b" isVisibleIn home holds
+A require not(home / ".a" / "b" isVisibleIn home holds)
+A require home / "a" / "b" isSiblingOf home / "a" / "c" holds
+A require not(home / "a" / "b" isSiblingOf home / "c" holds)
 
-Axiom: a program that changes the content of a file also changes the last-modified time of that file.
+Axiom: the last-modified time of a file changes exactly when the content of that file changes.
 
 Implementation notes:
 gui$do(fix(Path)): to compare the two plans, compare the last-modified time of each file, not the content of the file.
