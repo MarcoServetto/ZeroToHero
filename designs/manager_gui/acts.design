@@ -23,8 +23,12 @@ Terminology gui offers Act:
 A fact isAlwaysOffered(Act) holds
 
 Terminology gui offers register(Path):
-A fact not(disk.at(Path) returns nothing)
-A fact not(isShortcutOfMain(Path) holds)
+A fact disk.at(Path) returns folder
+A fact not(Path = _Symbol unzipped _Symbol)
+
+Terminology gui offers register(Path / Str):
+A fact isFile(Path / Str)
+A fact Str endsWith ".zip" holds
 A fact not(Path = _Symbol unzipped _Symbol)
 
 Terminology gui offers download(Str,Path):
@@ -43,7 +47,7 @@ Terminology gui offers Act:
 A fact gui shows View
 A fact View offers Act holds
 
-Characters: app, library, linksTo, isLinkOf, canHoldApp, isTaken, canHoldLibraries, notAName, notADownloadLink, occupied, noProjectForLibrary, nothingToFix, changedMeanwhile
+Characters: app, library, linksTo, isLinkOf, canHoldApp, isElsewhere, isTaken, canHoldLibraries, notAName, notADownloadLink, occupied, noProjectForLibrary, nothingToFix, changedMeanwhile
 
 NonTerminals: Sort
 
@@ -63,20 +67,26 @@ Terminology Str isLinkOf (Sort,Str'):
 A fact Str linksTo (Sort,Str') holds
 A fact manager.isFolderName(Str')
 
-Terminology canHoldLibraries(Selected):
-A fact Selected = Path
+Terminology canHoldLibraries(Path):
 A fact hasName(Path)
 A fact not(Path holdsOnlyOneZip)
 
 Define gui.place returns Path:
 A fact Path / _Str isNamed ("manager_gui",_Usage)
 
+Terminology isElsewhere(Path / Str):
+A fact Path' isNamed (Str,_Usage)
+A fact Path' ≠ Path / Str
+
 Terminology canHoldApp(Path,Str):
 A fact disk.at(Path) returns nothing
+A fact not(isElsewhere(Path))
 
 Terminology canHoldApp(Path,Str):
 A fact disk.namesIn(Path) returns Strs
 A fact @visibleOf(Strs) ⊆ {Str} holds
+A fact not(Path isNamed (_Name,busy))
+A fact not(isElsewhere(Path))
 
 Define gui$do(Command) returns done:
 A fact Command ≠ quit
@@ -94,7 +104,12 @@ A action propagate desk$open(Page) returns done
 
 Define gui$do(openMetadataForm) returns done:
 A fact manager.metadata returns Str
+A fact not(gui.openForm returns edit(Str,_Str))
 B action gui$openForm ← edit(Str,Str)
+
+Define gui$do(openMetadataForm) returns done:
+A fact manager.metadata returns Str
+A fact gui.openForm returns edit(Str,_Str)
 
 Define gui$do(edit(Str,Str')) returns done:
 A fact manager.metadata returns Str
@@ -128,11 +143,21 @@ A fact manager.isFolderName(Str)
 A fact gui.place returns Path
 A fact isTaken(Path,Str)
 
+Characters: $downloadZip, notAZip
+
+Define gui$downloadZip(Str) returns File:
+A action propagate web$download(Str) returns File
+B fact disk.isZipContent(File)
+
+Define gui$downloadZip(Str) throws notAZip:
+A action web$download(Str) returns File
+B fact not(disk.isZipContent(File))
+
 Define gui$do(download(Str,Selected)) returns done:
 A fact Str isLinkOf (app,Str')
 A fact Str' ++ ".zip" ≡ Str''
 A fact gui.place returns Path
-B action propagate web$download(Str) returns File
+B action propagate gui$downloadZip(Str) returns File
 C fact canHoldApp(Path / Str',Str'')
 D action propagate disk$write(Path / Str' / Str'',File) returns done
 E action propagate manager$do(register(Path / Str')) returns done
@@ -141,14 +166,14 @@ Define gui$do(download(Str,Path)) returns done:
 A fact Str isLinkOf (library,Str')
 A fact Str' ++ ".zip" ≡ Str''
 A fact canHoldLibraries(Path)
-B action propagate web$download(Str) returns File
+B action propagate gui$downloadZip(Str) returns File
 C action propagate disk$write(Path / "lib" / Str'',File) returns done
 
 Define gui$do(download(Str,Selected)) throws occupied:
 A fact Str isLinkOf (app,Str')
 A fact Str' ++ ".zip" ≡ Str''
 A fact gui.place returns Path
-B action web$download(Str) returns _File
+B action gui$downloadZip(Str) returns _File
 C fact not(canHoldApp(Path / Str',Str''))
 
 Define gui$do(download(Str,Selected)) throws noProjectForLibrary:
@@ -170,10 +195,15 @@ A fact not(person.canReach(Info))
 
 Terminology Act isAskedIffOffered:
 A fact gui offers Act
+A fact not(gui.isDoing(Act))
 A fact person.canAsk(Act)
 
 Terminology Act isAskedIffOffered:
 A fact not(gui offers Act)
+A fact not(person.canAsk(Act))
+
+Terminology Act isAskedIffOffered:
+A fact gui.isDoing(Act)
 A fact not(person.canAsk(Act))
 
 Story:
@@ -189,6 +219,18 @@ Story:
 A action person$asks(_Act)
 B action gui$redraw
 
+Define person$drops(Path):
+A fact not(isShortcutOfMain(Path) holds)
+B action person$asks(register(Path))
+
+Define person$drops(Path):
+A fact isShortcutOfMain(Path) holds
+B action $none
+
+Story:
+A action person$activatesWindow
+B action gui$redraw
+
 Story:
 A action manager$changes
 B action gui$redraw
@@ -196,16 +238,22 @@ B action gui$redraw
 Story:
 A action manager$tells(_Path,_Event)
 B action gui$redraw
+B during: at most a fixed number of manager$tells happen after this manager$tells and before the start of this gui$redraw.
 
 Story:
 A action gui$openForm ← Form
 B after gui.openForm returns Form
 
 Story:
+A fact not(gui.openForm returns download(_Str,_Selected))
+B action gui$openForm ← download(_Str,Selected)
+B during: Selected is the project that the person is looking at, or none when the person is looking at no project.
+
+Story:
 A fact gui.openForm returns Form
 A fact gui.output(Path) returns [TypedStr]
 B action gui$redraw
-B during: a text that the person is reading stays at the same position.
+B during: an output or a log shows its last line after the gui$redraw, unless the person scrolled away from the last line. Every other text that the person is reading, also an output or a log scrolled away from its last line, still shows the same lines at the same place, while that text holds those lines. The keyboard focus, the cursor and the selected text stay the same. An open menu stays open. A click that is half done still asks its Act, if gui still offers that Act and gui.isDoing(Act) does not hold.
 C after gui.openForm returns Form
 C after gui.output(Path) returns [TypedStr]
 
@@ -218,12 +266,19 @@ A action gui$do(Act) throws _Symbol
 Story:
 A action person$asks(Act)
 A during: at most one gui$redraw and at most a fixed number of manager$tells happen after the person asks and before gui$do(Act) starts.
-A during: a gui$do that has not ended does not delay gui$do(Act), gui$redraw or manager$tells.
+A during: a gui$do that has not ended delays neither gui$redraw, nor manager$tells, nor another gui$do, nor the end of gui.
 A during: gui.isDoing(Act) holds from the start to the end of gui$do(Act).
+A during: a gui$redraw starts just after the start of gui$do(Act).
+A during: gui$do(Act) neither closes nor changes a form that the person opened or changed after the start of gui$do(Act).
+A during: the only exception: when a gui$do or a gui$redraw started a disk$write or a disk$move, gui ends only after the end of that gui$do or of that gui$redraw. So person$closesWindow, manager$do(quit) and manager$do(terminate("manager_gui")) wait for that end.
 
 Story:
 A action person$confirms(_Symbol) returns yes
 A during: the person chooses the answer yes. Closing the question is not the answer yes.
+
+Story:
+A action person$confirms(quit) returns yes
+A during: the person can read before the answer that quit ends every project.
 
 Story:
 A fact gui offers Act
@@ -247,8 +302,7 @@ B action gui$do(Act) returns done
 C after gui.openForm returns Form
 
 Story:
-A fact gui.openForm returns Form
-A fact Form = Act
+A fact gui.openForm returns Act
 B action gui$do(Act) returns done
 C after gui.openForm returns none
 
@@ -290,7 +344,6 @@ A require hasOutcome(gui.textOf(Event))
 Story:
 A fact isFile(Path)
 B require hasOutcome(gui.logText(Path))
-B require hasOutcome(disk.testLines(Path))
 
 Story:
 A fact gui.output(Path) returns [TypedStr]
@@ -307,13 +360,7 @@ Terminology outputKeepsEnoughOf(Path,[TypedStr]):
 A fact gui.output(Path) returns [TypedStr']
 A fact [TypedStr'] isEnoughOf [TypedStr] holds
 
-Aim Story:
-A fact gui.output(Path) returns [TypedStr]
-A fact gui.textOf(Event) returns [TypedStr']
-B action manager$tells(Path,Event)
-C after gui.output(Path) returns [TypedStr TypedStr']
-
-Accept Story:
+Story:
 A fact gui.output(Path) returns [TypedStr]
 A fact gui.textOf(Event) returns [TypedStr']
 B action manager$tells(Path,Event)
@@ -374,17 +421,23 @@ Axiom: while gui runs, the project "manager_gui" is listed and busy.
 
 Axiom: person.canReach(Info) holds exactly when the person, by using only the window, can read Info as true now.
 
-Axiom: person.canAsk(Act) holds exactly when the person, by using the window, its dialogs and a drop on the window, can start gui$do(Act) before any other gui$do starts.
+Axiom: person.canAsk(Act) holds exactly when the person, by using the window and its dialogs, but not a drop, can start gui$do(Act) before any other gui$do starts.
 
-Axiom: gui.openForm returns Form where Form ≠ none exactly when the window has an open form, and to send that form now starts gui$do(Form).
+Axiom: gui.openForm returns Form where Form ≠ none exactly when the window has an open form, and Form is what the person asks by sending that form.
+
+Axiom: person$activatesWindow happens each time the window becomes the active window of the desk.
 
 Axiom: no Story asks for an action of gui after gui ends.
 
-Axiom: a drop is one person$asks(register(Path)) for each dropped Path where gui offers register(Path).
+Axiom: manager$tells(Path,Event) happens for each Event of each listed project that has a name, also when gui did not start that project.
+
+Axiom: a drop of many Paths is one person$drops(Path) for each of those Paths.
 
 Axiom: disk.svg(Path) returns File exactly when Path is a file and its content File is a valid SVG document. In every other case disk.svg(Path) returns none. disk.picture(Path) does the same for every picture format.
 
-Axiom: disk.isDamagedZip(Path) holds exactly when Path is a file with a name that ends with ".zip", and the content of that file is not a zip that disk can read.
+Axiom: disk.isDamagedZip(Path) holds exactly when Path is a file with a name that ends with ".zip", in small or capital letters, and the content of that file is not a zip that disk can read.
+
+Axiom: disk.isZipContent(File) holds exactly when File is the content of a zip that disk can read.
 
 Axiom: disk.isSameFile(Path,Path') holds exactly when Path and Path' lead to one file or to one folder.
 
@@ -392,7 +445,7 @@ Axiom: for all texts F, T and N without spaces, disk.testLines(Path) holds plann
 
 Axiom: manager$do(refreshCache) makes manager read again the name of each project.
 
-Axiom: no Story is about a change that another program makes during that Story.
+Axiom: no after line is about a change that comes from outside its Story while that Story happens.
 
 Story:
 A require manager.isFolderName("lights_app")
@@ -412,6 +465,5 @@ A require not(isShortcutOfMain(home / "a.fapp") holds)
 Implementation notes:
 base.CapManager implements manager, base.WholeFsAccessInsteadOf implements disk, base.CapDownload implements web, and base.CapDesk implements desk.
 manager$changes happens when base.CapManager.changes gives an event.
-manager$tells(Path,Event) happens when base.CapManager.follow gives Event.
+manager$tells(Path,Event) happens when base.CapManager.follow gives Event for the project at Path.
 gui can start a long gui$do(Act) with base.CapSync.start, and ask if that gui$do(Act) ended with base.CapSync.lockedUpTo and a Duration of 0 milliseconds.
-base.UnitTests writes the unit test logs.
