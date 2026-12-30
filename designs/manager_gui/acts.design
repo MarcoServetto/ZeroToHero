@@ -1,26 +1,49 @@
-Characters: isAlwaysOffered
+Characters: isAlwaysOffered, isShortcutOfMain
+
+NonTerminals: Digit
+
+Grammar:
+Digit ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+
+Signature: isShortcutOfMain(Path) holds
+
+Notation: isShortcutOfMain(_Path / Str) holds where:
+- typed(Str) ≡ [_TypedStr "." "f" "a" "p" "p" Digit0 .. Digitn]
 
 Signature: isAlwaysOffered(Act) holds
 
 Notation: isAlwaysOffered(Act) holds where:
-- Act ∈ {quit,open(demos),open(documentation)} holds
-
-Notation: isAlwaysOffered(give(Path)) holds
+- Act ∈ {quit,openMetadataForm,open(url("https://marcoservetto.github.io/fearless_demos/"))} holds
 
 Notation: isAlwaysOffered(newProject(Str)) holds
 
-Notation: isAlwaysOffered(download(Str,Into)) holds
-
-Notation: isAlwaysOffered(edit(Str,Str')) holds
+Notation: isAlwaysOffered(download(Str,none)) holds
 
 Terminology gui offers Act:
 A fact isAlwaysOffered(Act) holds
+
+Terminology gui offers register(Path):
+A fact not(disk.at(Path) returns nothing)
+A fact not(isShortcutOfMain(Path) holds)
+A fact not(Path = _Symbol unzipped _Symbol)
+
+Terminology gui offers download(Str,Path):
+A fact Path isListed
+
+Terminology gui offers download(Str,Path):
+A fact gui.openForm returns download(_Str,Path)
+
+Terminology gui offers edit(Str,Str'):
+A fact gui.openForm returns edit(Str,_Str)
+
+Terminology gui offers open(file(Path)):
+A fact manager.documentationOfBase returns Path
 
 Terminology gui offers Act:
 A fact gui shows View
 A fact View offers Act holds
 
-Characters: app, library, linksTo, isLinkOf, isFree, canHoldLibraries, notAName, notALink, occupied, noProject, nothingToFix, changedMeanwhile
+Characters: app, library, linksTo, isLinkOf, canHoldApp, isTaken, canHoldLibraries, notAName, notADownloadLink, occupied, noProjectForLibrary, nothingToFix, changedMeanwhile
 
 NonTerminals: Sort
 
@@ -40,19 +63,20 @@ Terminology Str isLinkOf (Sort,Str'):
 A fact Str linksTo (Sort,Str') holds
 A fact manager.isFolderName(Str')
 
-Terminology canHoldLibraries(Into):
-A fact Into isNamed (_Name,_Usage)
-A fact not(Into isZipped)
+Terminology canHoldLibraries(Selected):
+A fact Selected = Path
+A fact hasName(Path)
+A fact not(Path holdsOnlyOneZip)
 
 Define gui.place returns Path:
 A fact Path / _Str isNamed ("manager_gui",_Usage)
 
-Terminology isFree(Path,Str):
+Terminology canHoldApp(Path,Str):
 A fact disk.at(Path) returns nothing
 
-Terminology isFree(Path,Str):
-A fact disk.namesIn(Path) returns Set
-A fact onlyVisible(Set) ≡ Str
+Terminology canHoldApp(Path,Str):
+A fact disk.namesIn(Path) returns Strs
+A fact @visibleOf(Strs) ⊆ {Str} holds
 
 Define gui$do(Command) returns done:
 A fact Command ≠ quit
@@ -68,13 +92,9 @@ A action person$confirms(quit) returns no
 Define gui$do(open(Page)) returns done:
 A action propagate desk$open(Page) returns done
 
-Define gui$do(give(Path)) returns done:
-A fact not(desk.isShortcutOfMain(Path))
-B action propagate manager$do(register(Path)) returns done
-
-Define gui$do(give(Path)) returns done:
-A fact desk.isShortcutOfMain(Path)
-B action $none
+Define gui$do(openMetadataForm) returns done:
+A fact manager.metadata returns Str
+B action gui$openForm ← edit(Str,Str)
 
 Define gui$do(edit(Str,Str')) returns done:
 A fact manager.metadata returns Str
@@ -84,13 +104,18 @@ Define gui$do(edit(Str,Str')) throws changedMeanwhile:
 A fact not(manager.metadata returns Str)
 
 Define gui$do(clear(Path)) returns done:
-A action $none
-B after gui.output(Path) returns []
+A action gui$output(Path) ← []
+
+Terminology isTaken(Path,Str):
+A fact not(disk.at(Path / Str) returns nothing)
+
+Terminology isTaken(Path,Str):
+A fact _Path isNamed (Str,_Usage)
 
 Define gui$do(newProject(Str)) returns done:
 A fact manager.isFolderName(Str)
 A fact gui.place returns Path
-A fact disk.at(Path / Str) returns nothing
+A fact not(isTaken(Path,Str))
 A fact Str ++ ".fearless" ≡ Str'
 B action propagate disk$write(Path / Str / Str',empty) returns done
 C action propagate manager$do(register(Path / Str)) returns done
@@ -101,14 +126,14 @@ A fact not(manager.isFolderName(Str))
 Define gui$do(newProject(Str)) throws occupied:
 A fact manager.isFolderName(Str)
 A fact gui.place returns Path
-A fact not(disk.at(Path / Str) returns nothing)
+A fact isTaken(Path,Str)
 
-Define gui$do(download(Str,Into)) returns done:
+Define gui$do(download(Str,Selected)) returns done:
 A fact Str isLinkOf (app,Str')
 A fact Str' ++ ".zip" ≡ Str''
 A fact gui.place returns Path
 B action propagate web$download(Str) returns File
-C fact isFree(Path / Str',Str'')
+C fact canHoldApp(Path / Str',Str'')
 D action propagate disk$write(Path / Str' / Str'',File) returns done
 E action propagate manager$do(register(Path / Str')) returns done
 
@@ -119,23 +144,88 @@ A fact canHoldLibraries(Path)
 B action propagate web$download(Str) returns File
 C action propagate disk$write(Path / "lib" / Str'',File) returns done
 
-Define gui$do(download(Str,Into)) throws occupied:
+Define gui$do(download(Str,Selected)) throws occupied:
 A fact Str isLinkOf (app,Str')
 A fact Str' ++ ".zip" ≡ Str''
 A fact gui.place returns Path
 B action web$download(Str) returns _File
-C fact not(isFree(Path / Str',Str''))
+C fact not(canHoldApp(Path / Str',Str''))
 
-Define gui$do(download(Str,Into)) throws noProject:
+Define gui$do(download(Str,Selected)) throws noProjectForLibrary:
 A fact Str isLinkOf (library,_Str)
-A fact not(canHoldLibraries(Into))
+A fact not(canHoldLibraries(Selected))
 
-Define gui$do(download(Str,Into)) throws notALink:
+Define gui$do(download(Str,Selected)) throws notADownloadLink:
 A fact not(Str isLinkOf (_Sort,_Str))
 
-Characters: isIconOfBase
+Characters: isReachedIffShown, isAskedIffOffered, hasIconOfBase, outputKeepsEnoughOf, holdsFearlessFile
 
-Todo: isIconOfBase(File)
+Terminology Info isReachedIffShown:
+A fact gui shows Info
+A fact person.canReach(Info)
+
+Terminology Info isReachedIffShown:
+A fact not(gui shows Info)
+A fact not(person.canReach(Info))
+
+Terminology Act isAskedIffOffered:
+A fact gui offers Act
+A fact person.canAsk(Act)
+
+Terminology Act isAskedIffOffered:
+A fact not(gui offers Act)
+A fact not(person.canAsk(Act))
+
+Story:
+A action gui$redraw
+B after Info isReachedIffShown
+B after Act isAskedIffOffered
+
+Story:
+A action gui$start
+B action gui$redraw
+
+Story:
+A action person$asks(_Act)
+B action gui$redraw
+
+Story:
+A action manager$changes
+B action gui$redraw
+
+Story:
+A action manager$tells(_Path,_Event)
+B action gui$redraw
+
+Story:
+A action gui$openForm ← Form
+B after gui.openForm returns Form
+
+Story:
+A fact gui.openForm returns Form
+A fact gui.output(Path) returns [TypedStr]
+B action gui$redraw
+B during: a text that the person is reading stays at the same position.
+C after gui.openForm returns Form
+C after gui.output(Path) returns [TypedStr]
+
+Define person$asks(Act):
+A action gui$do(Act) returns done
+
+Define person$asks(Act):
+A action gui$do(Act) throws _Symbol
+
+Story:
+A action person$asks(Act)
+A during: at most one gui$redraw and at most a fixed number of manager$tells happen after the person asks and before gui$do(Act) starts.
+
+Story:
+A action person$confirms(_Symbol) returns yes
+A during: the person chooses the answer yes. Closing the question is not the answer yes.
+
+Story:
+A fact gui offers Act
+B require hasOutcome(gui$do(Act))
 
 Story:
 A require "https://a.org/v1/lights_app.zip" linksTo (app,"lights_app") holds
@@ -144,23 +234,76 @@ A require not("http://a.org/lights_app.zip" linksTo (_Sort,_Str) holds)
 A require not("https://a.org/lights.zip" linksTo (_Sort,_Str) holds)
 
 Story:
-A fact disk.at(Path) returns Tree
-A fact Tree ≠ nothing
-A fact manager.projects returns Projects
-B action gui$do(newProject(Str)) throws occupied
-C after disk.at(Path) returns Tree
-C after manager.projects returns Projects
+A fact gui.openForm returns Form
+B action gui$do(_Act) throws _Symbol
+C after gui.openForm returns Form
 
 Story:
-A fact gui.textInOpenForm returns Str
-B action gui$do(Act) throws _Symbol
-C after gui.textInOpenForm returns Str
+A fact gui.openForm returns Form
+A fact Act ∉ {Form,openMetadataForm} holds
+B action gui$do(Act) returns done
+C after gui.openForm returns Form
+
+Story:
+A fact gui.openForm returns Form
+A fact Form = Act
+B action gui$do(Act) returns done
+C after gui.openForm returns none
 
 Story:
 A fact Path isNamed (Name,busy)
 A fact Name ≠ "manager_gui"
-B action gui$close
+B action person$closesWindow
 C after Path isNamed (Name,busy)
+
+Story:
+A action person$closesWindow
+B after not(_Path isNamed ("manager_gui",busy))
+
+Story:
+A fact gui.textOf(printed(Str)) returns [TypedStr]
+B require typed(Str) ≡ [TypedStr]
+
+Story:
+A fact gui.textOf(Event) returns [TypedStr]
+A fact Event ≠ printed("")
+B require [TypedStr] ≠ []
+
+Story:
+A fact gui.textOf(running(Main)) returns [TypedStr]
+A fact typed(Main) ≡ [TypedStr']
+B require [TypedStr] contains [TypedStr'] holds
+
+Story:
+A action gui$output(Path) ← [TypedStr]
+B after gui.output(Path) returns [TypedStr]
+
+Story:
+A action gui$start
+B after gui.output(Path) returns []
+
+Story:
+A require hasOutcome(gui.textOf(Event))
+
+Story:
+A fact isFile(Path)
+B require hasOutcome(gui.logText(Path))
+B require hasOutcome(disk.testLines(Path))
+
+Story:
+A fact gui.output(Path) returns [TypedStr]
+B action manager$do(_Command) returns done
+C after gui.output(Path) returns [TypedStr]
+
+Story:
+A fact gui.output(Path) returns [TypedStr]
+A fact Path ≠ Path'
+B action manager$tells(Path',_Event)
+C after gui.output(Path) returns [TypedStr]
+
+Terminology outputKeepsEnoughOf(Path,[TypedStr]):
+A fact gui.output(Path) returns [TypedStr']
+A fact [TypedStr'] isEnoughOf [TypedStr] holds
 
 Aim Story:
 A fact gui.output(Path) returns [TypedStr]
@@ -172,62 +315,82 @@ Accept Story:
 A fact gui.output(Path) returns [TypedStr]
 A fact gui.textOf(Event) returns [TypedStr']
 B action manager$tells(Path,Event)
-C fact gui.output(Path) returns [TypedStr'']
-D require [TypedStr''] isEnoughOf [TypedStr TypedStr'] holds
+C after outputKeepsEnoughOf(Path,[TypedStr TypedStr'])
 
-Story:
-A fact gui shows tile(project(Path,named(Name,_Usage),_Kind,_Mounts,_Attenuations),_Picture)
+Characters: isFearlessFile, contains
+
+Signature: [TypedStr] contains [TypedStr'] holds
+
+Notation: [_TypedStr TypedStr _TypedStr] contains [TypedStr] holds
+
+Terminology isFearlessFile(Path'):
+A fact Path isNamed (Name,_Usage)
 A fact gui.fearlessFile(Path,Name) returns Path'
-A fact disk.canWrite(Path')
-B require not(disk.picture(Path') returns none)
+
+Terminology holdsFearlessFile(Path):
+A fact isFearlessFile(Path')
+A fact Path' isIn Path holds
+
+Terminology hasIconOfBase(Path):
+A fact disk.svg(Path) returns Picture
+A fact base.icons returns Icons
+A fact Picture ∈ Icons holds
 
 Story:
-A fact disk.picture(Path) returns none
-B action gui$start
-C fact disk.picture(Path) returns File
-D require isIconOfBase(File)
+A fact isFearlessFile(Path)
+A fact isFile(Path)
+A fact disk.svg(Path) returns none
+A fact disk$write(Path,_File) returns done
+B action gui$redraw
+B during: gui picks the icon at random among base.icons.
+C after hasIconOfBase(Path)
 
 Story:
-A fact disk.picture(Path) returns File
-B action gui$start
-C after disk.picture(Path) returns File
+A fact disk.svg(Path) returns File
+B action gui$redraw
+C after disk.svg(Path) returns File
 
 Story:
-A fact disk.at(Path) returns nothing
-B action gui$start
-C after disk.at(Path) returns nothing
+A fact not(isFearlessFile(Path))
+A fact not(holdsFearlessFile(Path))
+A fact disk.at(Path) returns Tree
+B action gui$redraw
+C after disk.at(Path) returns Tree
 
 Story:
-A fact Path isListed
-A fact not(Path isNamed (_Name,_Usage))
-B require gui offers forget(Path)
-B require gui offers refreshCache
+A fact not(isFile(Path))
+A fact disk.at(Path) returns Tree
+B action gui$redraw
+C after disk.at(Path) returns Tree
 
 Story:
-A fact disk.at(Path) returns folder
-B action gui$do(give(Path)) returns done
-C fact not(desk.isShortcutOfMain(Path))
-D require Path isListed
+A fact gui.logText(Path) returns [TypedStr]
+A fact disk.text(Path) returns [TypedStr']
+B require [TypedStr] isEnoughOf [TypedStr'] holds
 
-Story:
-A fact disk.at(Path) returns folder
-B action manager$do(register(Path)) returns done
-C after Path isListed
+Axiom: while gui runs, the project "manager_gui" is listed and busy.
 
-Story:
-A fact manager.projects returns Projects
-B action manager$do(_Command) throws _Symbol
-C after manager.projects returns Projects
+Axiom: person.canReach(Info) holds exactly when the person, by using only the window, can read Info as true now.
 
-Story:
-A action disk$write(Path,File) returns done
-B after disk.at(Path) returns File
+Axiom: person.canAsk(Act) holds exactly when the person, by using the window, its dialogs and a drop on the window, can start gui$do(Act) before any other gui$do starts.
 
-Story:
-A fact disk.canWrite(Path)
-B require not(disk$write(Path,_File) throws _Symbol)
+Axiom: gui.openForm returns Form where Form ≠ none exactly when the window has an open form, and to send that form now starts gui$do(Form).
 
-Axiom: other programs change the files of a project, and the metadata, at any moment.
+Axiom: no Story asks for an action of gui after gui ends.
+
+Axiom: a drop is one person$asks(register(Path)) for each dropped Path where gui offers register(Path).
+
+Axiom: disk.svg(Path) returns File exactly when Path is a file and its content File is a valid SVG document. In every other case disk.svg(Path) returns none. disk.picture(Path) does the same for every picture format.
+
+Axiom: disk.isDamagedZip(Path) holds exactly when Path is a file with a name that ends with ".zip", and the content of that file is not a zip that disk can read.
+
+Axiom: disk.isSameFile(Path,Path') holds exactly when Path and Path' lead to one file or to one folder.
+
+Axiom: for all texts F, T and N without spaces, disk.testLines(Path) holds planned("T at line: N") for a line "PLAN RUN F T N" of Path, and disabled("T at line: N") for a line "PLAN DISABLED F T N" of Path. For a closed "testcase" element with name="T at line: N", disk.testLines(Path) holds failed("T at line: N",Str) when that element holds a "failure" element with the text Str, and passed("T at line: N") when that element holds no "failure" element. disk.testLines(Path) holds nothing else.
+
+Axiom: manager$do(refreshCache) makes manager read again the name of each project.
+
+Axiom: no Story is about a change that another program makes during that Story.
 
 Story:
 A require manager.isFolderName("lights_app")
@@ -236,12 +399,16 @@ A require not(manager.isFolderName("2024"))
 A require not(manager.isFolderName("con"))
 
 Story:
-A require onlyVisible({"a.zip",".out",".git"}) ≡ "a.zip"
-A require not(onlyVisible({"a.zip","b.txt"}) ≡ _Str)
+A require onlyVisible({"a.zip"}) ≡ "a.zip"
+A require onlyVisible({".out","a.zip",".git"}) ≡ "a.zip"
+A require @visibleOf({"a.zip","b.txt",".c"}) ≡ {"a.zip","b.txt"}
 A require {planned("a"),planned("b"),passed("a")} says ("b",noResult) holds
 A require not({planned("a"),passed("a")} says ("a",noResult) holds)
+A require isShortcutOfMain(home / "a.fapp12") holds
+A require not(isShortcutOfMain(home / "a.fapp") holds)
 
 Implementation notes:
-base.CapManager gives manager: .metadata, .names, .packages, .packageInfo; .changes says when to read them again; .follow gives manager$tells.
-isIconOfBase: at random, one of the icons that "base" comes with.
-A program can print without end: the window reads some events for each frame, so gui$do(terminate(Name)) works also then.
+base.CapManager implements manager, base.WholeFsAccessInsteadOf implements disk, base.CapDownload implements web, and base.CapDesk implements desk.
+manager$changes happens when base.CapManager.changes gives an event.
+manager$tells(Path,Event) happens when base.CapManager.follow gives Event.
+base.UnitTests writes the unit test logs.
