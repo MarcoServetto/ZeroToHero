@@ -1,31 +1,35 @@
-Characters: starts, runsOutOfTime, enters, fails, givesUp, leaves, gets, asksEvent, getsEvent, terminates, ends, by
+Characters: starts, forks, finishes, runsOutOfTime, enters, fails, givesUp, leaves, books, gets, asksEvent, getsEvent, terminates, ends, by
 
 NonTerminals: Step, Move, Moves, Entry, Entries
 
-//What a process can do:
-//- starts(ℕ): .start, that gives the process number ℕ;
-//- asks(Patience,[Children],Locks): calls .locked or .lockedUpTo, or a read or an edit outside of a lambda;
+//What a thread can do outside of a lambda:
+//- forks(ℕ), finishes: a new thread of the same process starts, as for ForkJoin, and a thread ends;
+//- asks(Patience,[Children],Locks): calls .locked or .lockedUpTo, or a read or an edit;
 //- enters([Infos]): takes all of Locks at the same moment, and its lambda starts with Infos;
 //- fails(Error): the .locked throws Error;
 //- runsOutOfTime, givesUp: the time of a .lockedUpTo passes, and the .lockedUpTo returns .empty;
-//- leaves: its lambda ends, also with an error;
-//- books(ℕ), gets(Answer): calls .book, and .book returns;
-//- terminates(ℕ,Info): .terminate;
-//- ends(End): its main returns or throws, or the operating system ends it.
+//- asksEvent, getsEvent: a cursor of sys.manager.follow or of sys.manager.changes.
+//What a lambda can do:
+//- books(ℕ), gets(ℕ,Answer): calls .book, and that .book returns;
+//- leaves: the lambda ends, also with an error.
+//What both can do:
+//- starts(ℕ): .start, that gives the process number ℕ;
+//- terminates(ℕ,Info): .terminate.
+//Process ends(End): the main of Process returns or throws, or the operating system ends Process.
 Grammar:
-Step ::= starts(ℕ) | asks(Patience,[Children],Locks) | enters([Infos]) | fails(Error) | runsOutOfTime | givesUp | leaves \
-  | books(ℕ) | gets(Answer) | asksEvent | getsEvent | terminates(ℕ,Info) | ends(End)
-Move ::= Process Step
+Step ::= starts(ℕ) | forks(ℕ) | finishes | asks(Patience,[Children],Locks) | enters([Infos]) | fails(Error) | runsOutOfTime | givesUp | leaves \
+  | books(ℕ) | gets(ℕ,Answer) | asksEvent | getsEvent | terminates(ℕ,Info)
+Move ::= Thread Step | Process ends(End)
 Moves ::= Move1 .. Moven
 Entry ::= Row | Promise
 Entries ::= Entry1 .. Entryn
 
-Characters: isIn, isBelow, isAtOrBelow, isAbout, without, withoutAll, whenEnds, isTooEarly, isKept, isNextOf
+Characters: isIn, isBelow, isAbout, without, withoutAll, whenEnds, isTooEarly, isKept, isNextOf
 
 Signature: Process isIn World holds
 
 Notation: Process isIn World holds where:
-- Process does _Doing within World holds
+- Process # _ℕ does _Doing within World holds or Process endedAs _End within World holds
 
 Signature: Process isBelow Process' holds
 
@@ -34,65 +38,67 @@ Notation: Process / _ℕ isBelow Process' holds where:
 
 Signature: Entry isAbout Process holds
 
-Notation: (Process ↦ _Doing) isAbout Process holds
+Notation: (Process # _ℕ ↦ _Doing) isAbout Process holds
 
-Notation: (_Process keeps _Lock for Process) isAbout Process holds
+Notation: (Process ↦ _End) isAbout Process holds
 
-Signature: isKept(Lock,Process,World) holds
+Notation: (_Thread keeps _Lock for Process # _ℕ) isAbout Process holds
 
-Notation: isKept(Lock,Process,world(_Symbol,[_Promises (_Process keeps Lock for Process) _Promises])) holds
+Signature: isKept(Lock,Thread,World) holds
 
-Signature: [Entries] without Process ≝ [Entries']
+Notation: isKept(Lock,Thread,world(_Symbol,[_Promises (_Thread keeps Lock for Thread) _Promises])) holds
 
-Notation: [] without Process ≝ []
+Signature: [Promises] without Thread ≝ [Promises']
 
-Notation: [Entry Entries] without Process ≝ [Entries'] where:
-- Entry isAbout Process holds
-- [Entries] without Process ≡ [Entries']
+Notation: [] without Thread ≝ []
 
-Notation: [Entry Entries] without Process ≝ [Entry Entries'] where:
-- not(Entry isAbout Process holds)
-- [Entries] without Process ≡ [Entries']
+Notation: [(_Thread keeps _Lock for Thread) Promises] without Thread ≝ [Promises'] where:
+- [Promises] without Thread ≡ [Promises']
 
-//without the processes that Process started, the processes that those started, and so on
+Notation: [(Thread'' keeps Lock for Thread') Promises] without Thread ≝ [(Thread'' keeps Lock for Thread') Promises'] where:
+- Thread' ≠ Thread
+- [Promises] without Thread ≡ [Promises']
+
+//without the threads of Process, and without all that is about the processes that Process started, the processes that those started, and so on
 Signature: [Entries] withoutAll Process ≝ [Entries']
 
 Notation: [] withoutAll Process ≝ []
 
 Notation: [Entry Entries] withoutAll Process ≝ [Entries'] where:
 - Entry isAbout Process' holds
-- Process' isBelow Process holds
+- Process' = Process or Process' isBelow Process holds
 - [Entries] withoutAll Process ≡ [Entries']
 
 Notation: [Entry Entries] withoutAll Process ≝ [Entry Entries'] where:
 - Entry isAbout Process' holds
+- Process' ≠ Process
 - not(Process' isBelow Process holds)
 - [Entries] withoutAll Process ≡ [Entries']
 
 //When Process ends, all the processes below Process have ended.
 Signature: whenEnds(World,Process,End) ≝ World'
 
-Notation: whenEnds(world([Rows (Process ↦ Doing) Rows'],[Promises]),Process,End) ≝ world([Rows''],[Promises'']) where:
-- not(Doing = ended(_End))
-- [Rows (Process ↦ ended(End)) Rows'] withoutAll Process ≡ [Rows'']
+Notation: whenEnds(World,Process,End) ≝ world([Rows' (Process ↦ End)],[Promises']) where:
+- World = world([Rows],[Promises])
+- Process # _ℕ does _Doing within World holds
+- [Rows] withoutAll Process ≡ [Rows']
 - [Promises] withoutAll Process ≡ [Promises']
-- [Promises'] without Process ≡ [Promises'']
 
-//A try of Process to enter can fail.
-Signature: isTooEarly(Process,World) holds
+//A try of Thread to enter can fail.
+Signature: isTooEarly(Thread,World) holds
 
-Notation: isTooEarly(Process,World) holds where:
-- Process needs _Process within World holds
+Notation: isTooEarly(Thread,World) holds where:
+- Thread needs _Process within World holds
 
-Notation: isTooEarly(Process,World) holds where:
-- Process asksFor Locks within World holds
-- not(Process canTake Locks within World holds)
+Notation: isTooEarly(Thread,World) holds where:
+- Thread asksFor Locks within World holds
+- not(Thread canTake Locks within World holds)
 
-Notation: isTooEarly(Process,World) holds where: //for a moment, what is kept for a read also stops the other reads
-- Process asksFor Locks within World holds
+Notation: isTooEarly(Thread,World) holds where: //for a moment, what is kept for a read also stops the other reads
+- Thread asksFor Locks within World holds
 - (Data ↦ _Mode) ∈ Locks holds
-- isKept((Data ↦ _Mode),Process',World) holds
-- Process' ≠ Process
+- isKept((Data ↦ _Mode),Thread',World) holds
+- Thread' ≠ Thread
 
 //The processes that Process started are Process / 1, Process / 2, and so on.
 Signature: ℕ isNextOf (Process,World) holds
@@ -107,70 +113,79 @@ Notation: ℕ' isNextOf (Process,World) holds where:
 
 Signature: World → World' by Move holds
 
-Notation: World → world([Rows (Process ↦ Doing) Rows' (Process / ℕ ↦ computes)],[Promises]) by Process starts(ℕ) holds where:
-- World = world([Rows (Process ↦ Doing) Rows'],[Promises])
-- Doing = computes or Doing = runs(_Locks)
+Notation: World → world([Rows (Process # ℕ' ↦ Doing) Rows' (Process / ℕ # 1 ↦ computes)],[Promises]) by Process # ℕ' starts(ℕ) holds where:
+- World = world([Rows (Process # ℕ' ↦ Doing) Rows'],[Promises])
+- Doing = computes or Doing = runs(_Locks,_Symbol)
 - ℕ isNextOf (Process,World) holds
 
-Notation: World → world([Rows (Process ↦ asks(Patience,[ℕ1 .. ℕn],Locks)) Rows'],[Promises]) by Process asks(Patience,[ℕ1 .. ℕn],Locks) holds where:
-- World = world([Rows (Process ↦ computes) Rows'],[Promises])
+Notation: World → world([Rows (Process # ℕ' ↦ computes) Rows' (Process # ℕ ↦ computes)],[Promises]) by Process # ℕ' forks(ℕ) holds where:
+- World = world([Rows (Process # ℕ' ↦ computes) Rows'],[Promises])
+- not(Process # ℕ does _Doing within World holds)
+
+//The last thread of a process does not finish: the process ends.
+Notation: World → world([Rows Rows'],[Promises]) by Process # ℕ finishes holds where:
+- World = world([Rows (Process # ℕ ↦ computes) Rows'],[Promises])
+- Process # _ℕ does _Doing within world([Rows Rows'],[Promises]) holds
+
+Notation: World → world([Rows (Process # ℕ ↦ asks(Patience,[ℕ1 .. ℕn],Locks)) Rows'],[Promises]) by Process # ℕ asks(Patience,[ℕ1 .. ℕn],Locks) holds where:
+- World = world([Rows (Process # ℕ ↦ computes) Rows'],[Promises])
 - Process / ℕ1 isIn World holds
 - ..
 - Process / ℕn isIn World holds
 
-Notation: World → world([Rows (Process ↦ runs(Locks)) Rows'],[Promises']) by Process enters([Info1 .. Infon]) holds where:
-- World = world([Rows (Process ↦ asks(_Patience,[ℕ1 .. ℕn],Locks)) Rows'],[Promises])
-- Process / ℕ1 does ended(info(Info1)) within World holds
+Notation: World → world([Rows (Process # ℕ ↦ runs(Locks,[])) Rows'],[Promises']) by Process # ℕ enters([Info1 .. Infon]) holds where:
+- World = world([Rows (Process # ℕ ↦ asks(_Patience,[ℕ1 .. ℕn],Locks)) Rows'],[Promises])
+- Process / ℕ1 endedAs info(Info1) within World holds
 - ..
-- Process / ℕn does ended(info(Infon)) within World holds
-- Process canTake Locks within World holds
-- [Promises] without Process ≡ [Promises']
+- Process / ℕn endedAs info(Infon) within World holds
+- Process # ℕ canTake Locks within World holds
+- [Promises] without Process # ℕ ≡ [Promises']
 
-Notation: World → world([Rows (Process ↦ computes) Rows'],[Promises]) by Process fails(Error) holds where:
-- World = world([Rows (Process ↦ asks(_Patience,[ℕ1 .. ℕn ℕ ℕ'1 .. ℕ'm],_Locks)) Rows'],[Promises])
-- Process / ℕ1 does ended(info(_Info)) within World holds
+Notation: World → world([Rows (Process # ℕ'' ↦ computes) Rows'],[Promises]) by Process # ℕ'' fails(Error) holds where:
+- World = world([Rows (Process # ℕ'' ↦ asks(_Patience,[ℕ1 .. ℕn ℕ ℕ'1 .. ℕ'm],_Locks)) Rows'],[Promises])
+- Process / ℕ1 endedAs info(_Info) within World holds
 - ..
-- Process / ℕn does ended(info(_Info)) within World holds
-- Process / ℕ does ended(error(Error)) within World holds
-- Process / ℕ'1 does ended(_End) within World holds
+- Process / ℕn endedAs info(_Info) within World holds
+- Process / ℕ endedAs error(Error) within World holds
+- Process / ℕ'1 endedAs _End within World holds
 - ..
-- Process / ℕ'm does ended(_End) within World holds
+- Process / ℕ'm endedAs _End within World holds
 
-Notation: world([Rows (Process ↦ asks(aWhile,[Children],Locks)) Rows'],[Promises]) → world([Rows (Process ↦ asks(now,[Children],Locks)) Rows'],[Promises]) by Process runsOutOfTime holds
+Notation: world([Rows (Thread ↦ asks(aWhile,[Children],Locks)) Rows'],[Promises]) → world([Rows (Thread ↦ asks(now,[Children],Locks)) Rows'],[Promises]) by Thread runsOutOfTime holds
 
-Notation: World → world([Rows (Process ↦ computes) Rows'],[Promises']) by Process givesUp holds where:
-- World = world([Rows (Process ↦ asks(now,_Symbol,_Locks)) Rows'],[Promises])
-- isTooEarly(Process,World) holds
-- [Promises] without Process ≡ [Promises']
+Notation: World → world([Rows (Thread ↦ computes) Rows'],[Promises']) by Thread givesUp holds where:
+- World = world([Rows (Thread ↦ asks(now,_Symbol,_Locks)) Rows'],[Promises])
+- isTooEarly(Thread,World) holds
+- [Promises] without Thread ≡ [Promises']
 
-Notation: world([Rows (Process ↦ runs(_Locks)) Rows'],[Promises]) → world([Rows (Process ↦ computes) Rows'],[Promises]) by Process leaves holds
+Notation: world([Rows (Thread ↦ runs(_Locks,[])) Rows'],[Promises]) → world([Rows (Thread ↦ computes) Rows'],[Promises]) by Thread leaves holds
 
-Notation: World → world([Rows (Process ↦ books(ℕ,Locks)) Rows'],[Promises]) by Process books(ℕ) holds where:
-- World = world([Rows (Process ↦ runs(Locks)) Rows'],[Promises])
+Notation: World → world([Rows (Process # ℕ' ↦ runs(Locks,[Children ℕ])) Rows'],[Promises]) by Process # ℕ' books(ℕ) holds where:
+- World = world([Rows (Process # ℕ' ↦ runs(Locks,[Children])) Rows'],[Promises])
 - Process / ℕ isIn World holds
 
-Notation: World → world([Rows (Process ↦ runs(Locks)) Rows'],[Promises]) by Process gets(Answer) holds where:
-- World = world([Rows (Process ↦ books(ℕ,Locks)) Rows'],[Promises])
-- answer(Process,ℕ,World) ≡ Answer
-- not(Answer = booked(_Process,_Locks))
+Notation: World → world([Rows (Thread ↦ runs(Locks,[Children Children'])) Rows'],[Promises]) by Thread gets(ℕ,Answer) holds where:
+- World = world([Rows (Thread ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
+- Answer isAnswerTo (Thread,ℕ,World) holds
+- not(Answer = booked(_Thread,_Locks))
 
-Notation: World → world([Rows (Process ↦ runs(Locks)) Rows'],[Promises (Process keeps Lock1 for Process') .. (Process keeps Lockn for Process')]) by Process gets(booked(Process',{Lock1 ,.., Lockn})) holds where:
-- World = world([Rows (Process ↦ books(ℕ,Locks)) Rows'],[Promises])
-- answer(Process,ℕ,World) ≡ booked(Process',{Lock1 ,.., Lockn})
+Notation: World → world([Rows (Thread ↦ runs(Locks,[Children Children'])) Rows'],[Promises (Thread keeps Lock1 for Thread') .. (Thread keeps Lockn for Thread')]) by Thread gets(ℕ,booked(Thread',{Lock1 ,.., Lockn})) holds where:
+- World = world([Rows (Thread ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
+- booked(Thread',{Lock1 ,.., Lockn}) isAnswerTo (Thread,ℕ,World) holds
 
-Notation: world([Rows (Process ↦ computes) Rows'],[Promises]) → world([Rows (Process ↦ waitsEvent) Rows'],[Promises]) by Process asksEvent holds
+Notation: world([Rows (Thread ↦ computes) Rows'],[Promises]) → world([Rows (Thread ↦ waitsEvent) Rows'],[Promises]) by Thread asksEvent holds
 
-Notation: world([Rows (Process ↦ waitsEvent) Rows'],[Promises]) → world([Rows (Process ↦ computes) Rows'],[Promises]) by Process getsEvent holds
+Notation: world([Rows (Thread ↦ waitsEvent) Rows'],[Promises]) → world([Rows (Thread ↦ computes) Rows'],[Promises]) by Thread getsEvent holds
 
-Notation: World → World' by Process terminates(ℕ,Info) holds where:
-- Process does Doing within World holds
-- Doing = computes or Doing = runs(_Locks)
+Notation: World → World' by Process # ℕ' terminates(ℕ,Info) holds where:
+- Process # ℕ' does Doing within World holds
+- Doing = computes or Doing = runs(_Locks,_Symbol)
 - whenEnds(World,Process / ℕ,info(Info)) ≡ World'
 
-Notation: World → World by Process terminates(ℕ,_Info) holds where:
-- Process does Doing within World holds
-- Doing = computes or Doing = runs(_Locks)
-- Process / ℕ does ended(_End) within World holds
+Notation: World → World by Process # ℕ' terminates(ℕ,_Info) holds where:
+- Process # ℕ' does Doing within World holds
+- Doing = computes or Doing = runs(_Locks,_Symbol)
+- Process / ℕ endedAs _End within World holds
 
 Notation: World → World' by Process ends(End) holds where:
 - whenEnds(World,Process,End) ≡ World'
@@ -182,7 +197,11 @@ Signature: isWrong(World) holds
 
 Notation: isWrong(World) holds where:
 - Process / _ℕ isIn World holds
-- not(Process isIn World holds) or Process does ended(_End) within World holds
+- not(Process isIn World holds) or Process endedAs _End within World holds
+
+Notation: isWrong(World) holds where: //an ended process has a thread
+- Process endedAs _End within World holds
+- Process # _ℕ does _Doing within World holds
 
 Notation: isWrong(World) holds where: //a number of a process is missing
 - Process / ℕ' isIn World holds
@@ -190,83 +209,77 @@ Notation: isWrong(World) holds where: //a number of a process is missing
 - ℕ ≤ ℕ' holds
 
 Notation: isWrong(World) holds where:
-- Process does Doing within World holds
-- Doing = asks(_Patience,[_Children ℕ _Children],_Locks) or Doing = books(ℕ,_Locks)
+- Process # _ℕ does Doing within World holds
+- Doing = asks(_Patience,[_Children ℕ _Children],_Locks) or Doing = runs(_Locks,[_Children ℕ _Children])
 - not(Process / ℕ isIn World holds)
 
-Notation: isWrong(World) holds where: //two processes hold incompatible locks
-- Process has Lock within World holds
-- Process' has Lock' within World holds
-- Process ≠ Process'
+Notation: isWrong(World) holds where: //two threads hold incompatible locks
+- Thread has Lock within World holds
+- Thread' has Lock' within World holds
+- Thread ≠ Thread'
 - Lock clashesWith Lock' holds
 
-Notation: isWrong(World) holds where: //somebody took what is kept for Process'
-- World = world(_Symbol,[_Promises (Process keeps Lock for Process') _Promises])
-- Process'' has Lock' within World holds
-- Process'' ∉ {Process,Process'} holds
+Notation: isWrong(World) holds where: //somebody took what is kept for Thread'
+- World = world(_Symbol,[_Promises (Thread keeps Lock for Thread') _Promises])
+- Thread'' has Lock' within World holds
+- Thread'' ∉ {Thread,Thread'} holds
 - Lock clashesWith Lock' holds
 
-Notation: isWrong(World) holds where: //incompatible locks are kept for two processes
-- World = world(_Symbol,[_Promises (_Process keeps Lock for Process) _Promises])
-- Lock isPromisedAgainst Process within World holds
+Notation: isWrong(World) holds where: //incompatible locks are kept for two threads
+- World = world(_Symbol,[_Promises (_Thread keeps Lock for Thread) _Promises])
+- Lock isPromisedAgainst Thread within World holds
 
 Notation: isWrong(World) holds where:
-- World = world(_Symbol,[_Promises (Process keeps Lock for Process') _Promises])
-- not(Process' isBelow Process holds) or not(isWhole(Process',Lock,World) holds)
+- World = world(_Symbol,[_Promises (Process # _ℕ keeps Lock for Process' # ℕ) _Promises])
+- not(Process' isBelow Process holds) or not(isWhole(Process' # ℕ,Lock,World) holds)
 
-//All that Process asks for is kept for Process, and Lock is part of it.
-Signature: isWhole(Process,Lock,World) holds
+//All that Thread asks for is kept for Thread, and Lock is part of it.
+Signature: isWhole(Thread,Lock,World) holds
 
-Notation: isWhole(Process,Lock,World) holds where:
-- Process asksFor {Lock1 ,.., Lockn} within World holds
+Notation: isWhole(Thread,Lock,World) holds where:
+- Thread asksFor {Lock1 ,.., Lockn} within World holds
 - Lock ∈ {Lock1 ,.., Lockn} holds
-- isKept(Lock1,Process,World) holds
+- isKept(Lock1,Thread,World) holds
 - ..
-- isKept(Lockn,Process,World) holds
+- isKept(Lockn,Thread,World) holds
 
 Story:
 A fact not(isWrong(World) holds)
 A fact World → World' by _Move holds
 B require not(isWrong(World') holds)
 
-Story: //what is kept for Process stays, as long as Process asks
+Story: //what is kept for Thread stays, as long as Thread asks
 A fact not(isWrong(World) holds)
-A fact isKept(Lock,Process,World) holds
+A fact isKept(Lock,Thread,World) holds
 A fact World → World' by _Move holds
-A fact Process does asks(_Patience,_Symbol,_Locks) within World' holds
-B require isKept(Lock,Process,World') holds
+A fact Thread does asks(_Patience,_Symbol,_Locks) within World' holds
+B require isKept(Lock,Thread,World') holds
 
 Story:
-A fact World → _World by Process enters([Infos]) holds
-A fact World → _World by Process enters([Infos']) holds
+A fact World → _World by Thread enters([Infos]) holds
+A fact World → _World by Thread enters([Infos']) holds
 B require Infos = Infos'
-
-Story:
-A fact World → _World by Process gets(Answer) holds
-A fact World → _World by Process gets(Answer') holds
-B require interchangeable(Answer,Answer') holds
 
 Characters: isActive, isLive, goesOn
 
 Signature: isActive(World) holds
 
 Notation: isActive(World) holds where:
-- _Process does Doing within World holds
-- Doing ∈ {computes,waitsEvent} holds or Doing = runs(_Locks)
+- _Thread does Doing within World holds
+- Doing ∈ {computes,waitsEvent} holds or Doing = runs(_Locks,[])
 
-Signature: isLive(World) holds
-
-Notation: isLive(World) holds where:
-- _Process does Doing within World holds
-- not(Doing = ended(_End))
+Terminology isLive(World):
+A fact _Thread does _Doing within World holds
 
 Terminology goesOn(World):
-A fact World → _World by _Process Step holds
-A fact not(Step = ends(_End))
+A fact World → _World by _Thread Step holds
+A fact not(Step = starts(_ℕ))
+A fact not(Step = books(_ℕ))
+A fact not(Step = terminates(_ℕ,_Info))
 
-Story: //no deadlock: when nobody computes, and nobody waits for an event, one of those that wait can go on
+Story: //no deadlock: when no thread computes, waits for an event or is in a lambda outside of .book, one of those that wait can go on
 A fact not(isWrong(World) holds)
-A fact isLive(World) holds
+A fact isLive(World)
 A fact not(isActive(World) holds)
 B require goesOn(World)
 
@@ -285,59 +298,75 @@ A fact World → _World by Move holds
 Characters: canDo
 
 Story: //the process that I booked takes Diary before any other process
-A fact after(world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
-  me books(1) \
-  me gets(booked(me / 1,{(diary ↦ edit)})) \
-  me leaves]) ≡ World
-A fact after(World,[me / 1 enters([]) me / 1 leaves]) ≡ World'
-B require isKept((diary ↦ edit),me / 1,World) holds
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
+  me # 1 books(1) \
+  me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)})) \
+  me # 1 leaves]) ≡ World
+A fact after(World,[me / 1 # 1 enters([]) me / 1 # 1 leaves]) ≡ World'
+B require isKept((diary ↦ edit),me / 1 # 1,World) holds
 B require not(isWrong(World) holds)
-B require canDo(World,me / 1 enters([]))
-B require not(canDo(World,other enters([])))
-B require canDo(World',other enters([]))
+B require canDo(World,me / 1 # 1 enters([]))
+B require not(canDo(World,other # 1 enters([])))
+B require canDo(World',other # 1 enters([]))
 
 Story: //the booked process gives up, and I am not told: Diary is for any process
-A fact after(world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ asks(aWhile,[],{(diary ↦ edit)})) (other ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
-  me books(1) \
-  me gets(booked(me / 1,{(diary ↦ edit)})) \
-  me / 1 runsOutOfTime \
-  me / 1 givesUp \
-  me leaves]) ≡ World
-B require canDo(World,other enters([]))
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(aWhile,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
+  me # 1 books(1) \
+  me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)})) \
+  me / 1 # 1 runsOutOfTime \
+  me / 1 # 1 givesUp \
+  me # 1 leaves]) ≡ World
+B require canDo(World,other # 1 enters([]))
 
 Story: //I end before the booked process took Diary: it ends too, and Diary is for any process
-A fact after(world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
-  me books(1) \
-  me gets(booked(me / 1,{(diary ↦ edit)})) \
-  me leaves \
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
+  me # 1 books(1) \
+  me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)})) \
+  me # 1 leaves \
   me ends(info(hello))]) ≡ World
-B require World = world([(me ↦ ended(info(hello))) (other ↦ asks(forever,[],{(diary ↦ read)}))],[])
-B require canDo(World,other enters([]))
+B require World = world([(other # 1 ↦ asks(forever,[],{(diary ↦ read)})) (me ↦ info(hello))],[])
+B require canDo(World,other # 1 enters([]))
 
 Story: //I and another process each wait for what the other one holds, for our processes: both leave
-A fact after(world([(me ↦ runs({(diary ↦ edit)})) (me / 1 ↦ asks(forever,[],{(notes ↦ edit)})) (other ↦ runs({(notes ↦ edit)})) (other / 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]),[ \
-  me books(1) \
-  other books(1) \
-  me gets(notBooked) \
-  other gets(notBooked) \
-  me leaves \
-  other leaves]) ≡ World
-B require canDo(World,me / 1 enters([]))
-B require canDo(World,other / 1 enters([]))
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)})) (other # 1 ↦ runs({(notes ↦ edit)},[])) (other / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]),[ \
+  me # 1 books(1) \
+  other # 1 books(1) \
+  me # 1 gets(1,notBooked) \
+  other # 1 gets(1,notBooked) \
+  me # 1 leaves \
+  other # 1 leaves]) ≡ World
+B require canDo(World,me / 1 # 1 enters([]))
+B require canDo(World,other / 1 # 1 enters([]))
+
+Story: //one lambda books two processes at the same moment, and both want to edit Diary: only the first answer can be booked
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (me / 2 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]),[ \
+  me # 1 books(1) \
+  me # 1 books(2) \
+  me # 1 gets(2,booked(me / 2 # 1,{(diary ↦ edit)}))]) ≡ World
+B require canDo(World,me # 1 gets(1,notBooked))
+B require not(canDo(World,me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)}))))
+
+Story: //two lambdas of my process book the same process: only the one that holds Diary can give Diary
+A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me # 2 ↦ runs({(notes ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]),[ \
+  me # 1 books(1) \
+  me # 2 books(1)]) ≡ World
+B require canDo(World,me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)})))
+B require canDo(World,me # 2 gets(1,notBooked))
+B require not(canDo(World,me # 2 gets(1,booked(me / 1 # 1,{(diary ↦ edit)}))))
 
 Story: //.locked throws the error of the first process of its list, also when the second one failed before
-A fact World = world([(me ↦ asks(forever,[1 2],{})) (me / 1 ↦ ended(error(crash))) (me / 2 ↦ ended(error(boom)))],[])
-B require canDo(World,me fails(crash))
-B require not(canDo(World,me fails(boom)))
+A fact World = world([(me # 1 ↦ asks(forever,[1 2],{})) (me / 1 ↦ error(crash)) (me / 2 ↦ error(boom))],[])
+B require canDo(World,me # 1 fails(crash))
+B require not(canDo(World,me # 1 fails(boom)))
 
 Story: //with a second process that still runs, a .lockedUpTo gives up
-A fact World = world([(me ↦ asks(now,[1 2],{})) (me / 1 ↦ ended(error(crash))) (me / 2 ↦ computes)],[])
-B require canDo(World,me givesUp)
-B require not(canDo(World,me fails(crash)))
+A fact World = world([(me # 1 ↦ asks(now,[1 2],{})) (me / 1 ↦ error(crash)) (me / 2 # 1 ↦ computes)],[])
+B require canDo(World,me # 1 givesUp)
+B require not(canDo(World,me # 1 fails(crash)))
 
 Story: //.terminate ends also the processes below, and an ended process keeps its Info
-A fact after(world([(me ↦ computes) (me / 1 ↦ computes) (me / 1 / 1 ↦ runs({(diary ↦ edit)}))],[]),[ \
-  me terminates(1,hello) \
-  me terminates(1,bye) \
-  me asks(forever,[1],{(diary ↦ edit)})]) ≡ World
-B require canDo(World,me enters([hello]))
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[]),[ \
+  me # 1 terminates(1,hello) \
+  me # 1 terminates(1,bye) \
+  me # 1 asks(forever,[1],{(diary ↦ edit)})]) ≡ World
+B require canDo(World,me # 1 enters([hello]))
