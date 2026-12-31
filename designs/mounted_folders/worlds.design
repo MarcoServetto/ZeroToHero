@@ -1,0 +1,239 @@
+Characters: ↦, #, read, edit, forever, aWhile, now, info, error, computes, runs, asks, waitsEvent, keeps, for, world, booked, notBooked
+
+NonTerminals: Root, Process, Thread, Data, Mode, Lock, Locks, Patience, Info, Error, Infos, End, Children, Doing, Row, Rows, Promise, Promises, World, Answer
+
+//me / 1 is the first process that me started, and me # 1 is the first thread of me.
+//A thread does one Doing at a time:
+//- runs(Locks,[Children]): in the lambda of a .locked or of a .lockedUpTo, that holds Locks; Children are the processes that its .book calls ask about. The threads that start in a lambda are part of that lambda, and have no row;
+//- asks(Patience,[Children],Locks): waits to start that lambda, or waits for the lock of one read or edit outside of a lambda;
+//- waitsEvent: asks a cursor of sys.manager.follow or of sys.manager.changes for an event;
+//- computes: everything else.
+//(Process ↦ End): Process and all the processes below it have ended.
+Grammar:
+me, other in Root
+diary, music, notes in Data
+hello, bye in Info
+crash, boom in Error
+Process ::= Root | Process / ℕ
+Thread ::= Process # ℕ
+Mode ::= read | edit
+Lock ::= (Data ↦ Mode)
+Locks ::= {Lock1 ,.., Lockn}
+Patience ::= forever | aWhile | now
+Infos ::= Info1 .. Infon
+End ::= info(Info) | error(Error)
+Children ::= ℕ1 .. ℕn
+Doing ::= computes | runs(Locks,[Children]) | asks(Patience,[Children],Locks) | waitsEvent
+Row ::= (Thread ↦ Doing) | (Process ↦ End)
+Rows ::= Row1 .. Rown
+Promise ::= (Thread keeps Lock for Thread')
+Promises ::= Promise1 .. Promisen
+World ::= world([Rows],[Promises])
+Answer ::= End | booked(Thread,Locks) | notBooked
+
+Characters: hasTwoRows
+
+Signature: hasTwoRows([Rows]) holds
+
+Notation: hasTwoRows([_Rows (Thread ↦ _Doing) _Rows (Thread ↦ _Doing) _Rows]) holds
+
+Notation: hasTwoRows([_Rows (Process ↦ _End) _Rows (Process ↦ _End) _Rows]) holds
+
+Well formedness:
+in World ::= world([Rows],[Promises]) : not(hasTwoRows([Rows]) holds)
+
+Characters: does, endedAs, within, has, clashesWith, covers, isPromisedAgainst, isTakenFor, canTake, waitsForOwn
+
+Signature: Thread does Doing within World holds
+
+Notation: Thread does Doing within world([_Rows (Thread ↦ Doing) _Rows],_Symbol) holds
+
+Signature: Process endedAs End within World holds
+
+Notation: Process endedAs End within world([_Rows (Process ↦ End) _Rows],_Symbol) holds
+
+Signature: Thread has Lock within World holds
+
+Notation: Thread has Lock within World holds where:
+- Thread does runs(Locks,_Symbol) within World holds
+- Lock ∈ Locks holds
+
+Signature: Lock clashesWith Lock' holds
+
+Notation: (Data ↦ edit) clashesWith (Data ↦ _Mode) holds
+
+Notation: (Data ↦ _Mode) clashesWith (Data ↦ edit) holds
+
+Signature: Locks covers Lock holds
+
+Notation: Locks covers Lock holds where:
+- Lock ∈ Locks holds
+
+Notation: Locks covers (Data ↦ _Mode) holds where:
+- (Data ↦ edit) ∈ Locks holds
+
+Signature: Lock isPromisedAgainst Thread within World holds
+
+Notation: Lock isPromisedAgainst Thread within world(_Symbol,[_Promises (_Thread keeps Lock' for Thread') _Promises]) holds where:
+- Thread' ≠ Thread
+- Lock clashesWith Lock' holds
+
+Signature: Lock isTakenFor Thread within World holds
+
+Notation: Lock isTakenFor Thread within World holds where:
+- Lock isPromisedAgainst Thread within World holds
+
+Notation: Lock isTakenFor Thread within World holds where:
+- Thread' has Lock' within World holds
+- Thread' ≠ Thread
+- Lock clashesWith Lock' holds
+
+Signature: Thread canTake Locks within World holds
+
+Notation: Thread canTake {Lock1 ,.., Lockn} within World holds where:
+- not(Lock1 isTakenFor Thread within World holds)
+- ..
+- not(Lockn isTakenFor Thread within World holds)
+
+//Another thread of the same process has one of the locks that Thread asks for, or that process keeps it for a process below it: Thread will have it.
+Signature: waitsForOwn(Thread,Locks,World) holds
+
+Notation: waitsForOwn(Process # ℕ,Locks,World) holds where:
+- Lock ∈ Locks holds
+- Process # ℕ' has Lock' within World holds
+- ℕ' ≠ ℕ
+- Lock clashesWith Lock' holds
+
+Notation: waitsForOwn(Process # ℕ,Locks,World) holds where:
+- Lock ∈ Locks holds
+- World = world(_Symbol,[_Promises (Process # _ℕ keeps Lock' for _Thread) _Promises])
+- Lock clashesWith Lock' holds
+
+Characters: needs, asksFor, isStuckAt, canBook, isAnswerTo
+
+//Thread waits for the end of Process', the first process of its list that has not ended.
+Signature: Thread needs Process' within World holds
+
+Notation: Process # ℕ' needs Process / ℕ within World holds where:
+- Process # ℕ' does asks(_Patience,[ℕ1 .. ℕn ℕ _Children],_Locks) within World holds
+- Process / ℕ1 endedAs _End within World holds
+- ..
+- Process / ℕn endedAs _End within World holds
+- not(Process / ℕ endedAs _End within World holds)
+
+//Every process of the list has ended with its Info: only the locks are left.
+Signature: Thread asksFor Locks within World holds
+
+Notation: Process # ℕ asksFor Locks within World holds where:
+- Process # ℕ does asks(_Patience,[ℕ1 .. ℕn],Locks) within World holds
+- Process / ℕ1 endedAs info(_Info) within World holds
+- ..
+- Process / ℕn endedAs info(_Info) within World holds
+
+//A process is stuck as soon as one of its threads can not go on without another process: Thread is the one that waits for a lock or for an event.
+Signature: Process isStuckAt Thread within World holds
+
+Notation: Process isStuckAt Process # ℕ within World holds where:
+- Process # ℕ does waitsEvent within World holds
+
+Notation: Process isStuckAt Process # ℕ within World holds where:
+- Process # ℕ asksFor Locks within World holds
+- not(Process # ℕ canTake Locks within World holds)
+- not(waitsForOwn(Process # ℕ,Locks,World) holds)
+
+Notation: Process isStuckAt Thread within World holds where:
+- Process # _ℕ needs Process' within World holds
+- Process' isStuckAt Thread within World holds
+
+//The lambda of Thread can give Locks to Thread', that Process leads to.
+Signature: Thread canBook (Process,Thread',Locks) within World holds
+
+Notation: Thread canBook (Process,Thread',{Lock1 ,.., Lockn}) within World holds where:
+- Thread does runs(Locks,_Symbol) within World holds
+- Process isStuckAt Thread' within World holds
+- Thread' asksFor {Lock1 ,.., Lockn} within World holds
+- not(Thread' does asks(now,_Symbol,_Locks) within World holds)
+- Locks covers Lock1 holds
+- ..
+- Locks covers Lockn holds
+- not(Lock1 isPromisedAgainst Thread' within World holds)
+- ..
+- not(Lockn isPromisedAgainst Thread' within World holds)
+
+//sys.sync.book(w) in the lambda of Process # ℕ', where w is Process / ℕ. While it has no Answer, that .book waits.
+Signature: Answer isAnswerTo (Thread,ℕ,World) holds
+
+Notation: End isAnswerTo (Process # _ℕ,ℕ,World) holds where:
+- Process / ℕ endedAs End within World holds
+
+Notation: booked(Thread,Locks) isAnswerTo (Process # ℕ',ℕ,World) holds where:
+- Process # ℕ' canBook (Process / ℕ,Thread,Locks) within World holds
+
+Notation: notBooked isAnswerTo (Process # ℕ',ℕ,World) holds where:
+- Process / ℕ isStuckAt Thread within World holds
+- not(Process # ℕ' canBook (Process / ℕ,Thread,_Locks) within World holds)
+
+Characters: book
+
+//I am in .book of my first process, in the lambda of sys.sync.locked(Lists#(Music), Lists#(Diary), ..).
+Signature: Answer ∈ book([Rows],[Promises]) holds
+
+Notation: Answer ∈ book([Rows],[Promises]) holds where:
+- Answer isAnswerTo (me # 1,1,world([(me # 1 ↦ runs({(music ↦ read),(diary ↦ edit)},[1])) Rows],[Promises])) holds
+
+Story: //my first process waits to edit Diary, or to edit Diary and read Music
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) ≡ {booked(me / 1 # 1,{(diary ↦ edit)})}
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit),(music ↦ read)}))],[]) ≡ {booked(me / 1 # 1,{(diary ↦ edit),(music ↦ read)})}
+
+Story: //it waits also for a lock that I do not hold, also when that lock is free
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit),(notes ↦ edit)}))],[]) ≡ {notBooked}
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)})) (other # 1 ↦ runs({(notes ↦ read)},[]))],[]) ≡ {notBooked}
+
+Story: //others can hold a read lock of Music
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(music ↦ edit)}))],[]) ≡ {notBooked}
+
+Story: //nothing stops it, or it computes: .book waits
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)}))],[]) ≡ {}
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(music ↦ read)}))],[]) ≡ {}
+A require @book([(me / 1 # 1 ↦ computes)],[]) ≡ {}
+A require @book([(me / 1 # 1 ↦ runs({(notes ↦ edit)},[]))],[]) ≡ {}
+
+Story: //it has ended
+A require @book([(me / 1 ↦ info(hello))],[]) ≡ {info(hello)}
+A require @book([(me / 1 ↦ error(crash))],[]) ≡ {error(crash)}
+
+Story: //it waits for an event
+A require @book([(me / 1 # 1 ↦ waitsEvent)],[]) ≡ {notBooked}
+
+Story: //it waits for a process that waits to edit Diary
+A require booked(me / 1 / 1 # 1,{(diary ↦ edit)}) ∈ book([(me / 1 # 1 ↦ asks(forever,[1],{(notes ↦ edit)})) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds
+A require booked(me / 1 / 1 # 1,{(diary ↦ edit)}) ∈ book([(me / 1 # 1 ↦ asks(now,[1],{})) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds
+
+Story: //it waits first for a process that computes
+A require not(_Answer ∈ book([(me / 1 # 1 ↦ asks(forever,[1 2],{})) (me / 1 / 1 # 1 ↦ computes) (me / 1 / 2 # 1 ↦ waitsEvent)],[]) holds)
+
+Story: //it is in a .book of its own
+A require not(_Answer ∈ book([(me / 1 # 1 ↦ runs({(notes ↦ edit)},[1])) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds)
+
+Story: //a .lockedUpTo waits as a .locked until its time has passed
+A require @book([(me / 1 # 1 ↦ asks(aWhile,[],{(diary ↦ edit)}))],[]) ≡ {booked(me / 1 # 1,{(diary ↦ edit)})}
+A require @book([(me / 1 # 1 ↦ asks(now,[],{(diary ↦ edit)}))],[]) ≡ {notBooked}
+
+Story: //I booked my second process before
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ read)})) (me / 2 # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[(me # 1 keeps (diary ↦ read) for me / 2 # 1)]) ≡ {booked(me / 1 # 1,{(diary ↦ read)})}
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (me / 2 # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[(me # 1 keeps (diary ↦ read) for me / 2 # 1)]) ≡ {notBooked}
+
+Story: //I booked my first process before
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[(me # 1 keeps (diary ↦ edit) for me / 1 # 1)]) ≡ {booked(me / 1 # 1,{(diary ↦ edit)})}
+
+Story: //one of its threads waits to edit Diary, and the other one computes
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (me / 1 # 2 ↦ computes)],[]) ≡ {booked(me / 1 # 1,{(diary ↦ edit)})}
+
+Story: //one of its threads waits to edit Diary, and the other one waits for an event: each one can be the first that answers
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (me / 1 # 2 ↦ waitsEvent)],[]) ≡ {booked(me / 1 # 1,{(diary ↦ edit)}),notBooked}
+
+Story: //it waits to edit Notes, that it keeps for its own first process: .book waits
+A require not(_Answer ∈ book([(me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)})) (me / 1 / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)}))],[(me / 1 # 1 keeps (notes ↦ edit) for me / 1 / 1 # 1)]) holds)
+
+Story: //one of its threads waits for a lock that the other one has: .book waits
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)})) (me / 1 # 2 ↦ runs({(notes ↦ edit)},[]))],[]) ≡ {}

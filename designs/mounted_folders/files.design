@@ -1,0 +1,36 @@
+Characters: family, own, seat
+
+NonTerminals: Part
+
+//Each data project has a lock file, with one lock of the operating system for each Part: family is on byte 0, own on byte 1, seat on byte 2.
+//A process that has a lock of a data project holds the three Parts: shared for (Data ↦ read), exclusive for (Data ↦ edit).
+//A process that keeps a lock for another process holds the family Part, as it held it in its lambda.
+//fearlessManager locks the whole lock file, shared, while it reads the data project.
+Grammar:
+Part ::= family | own | seat
+
+Implementation notes:
+The lock file of a data project is locks/<hash>.lock in the folder of fearlessManager: <hash> is the SHA-256, in hexadecimal, of the Base16 of the absolute path of the folder of the data project. A process creates a missing lock file. Nothing is written in a lock file.
+One more lock of the operating system, the 'turn', is byte 0 of the file locks/processes. A process holds the turn only while it tries to take locks, so a try never fails because of another try.
+To enter, a thread repeats: take the turn; for each lock try the family Part, then the own Part; when one is taken, release all those of this try; release the turn. A thread with a promise tries only the own Parts. A process does not try a data project while it keeps the family Part of that data project, or while another of its threads has an incompatible lock of it. After a try that took all of them, the process also takes their seats.
+After a try that failed, the process waits in the operating system for the seat of the first lock that it could not take, releases that seat at once, and tries again, at most once every 10 milliseconds. It tries again after one millisecond for the turn, and for the own Parts after a yours n.
+A process waits in the operating system only for a seat, and a process that holds a seat waits in the operating system for no lock: some operating systems refuse a wait that looks like a circle of processes.
+A wait for a seat can not be stopped: after givesUp it goes on in its own thread, and the process releases that seat at once when the wait ends.
+A process and a process that it started talk through the standard input and the standard error of the second one. Here P starts Q, and n is a number that P chooses:
+P to Q, book n: P books Q, and offers the locks of the lambda of P.
+Q to P, yes n: a thread of Q or of a process below Q asks for locks, all of them are in the offer, and here they are. Q to P, no n: gets(notBooked). Q says no also when an earlier yes for one of these locks is for another thread, in an incompatible mode.
+P to Q, yours n: P left. P released the own Parts and the seats of the locks of yes n, and keeps their family Parts. A yours n after a not n does nothing.
+Q to P, taken n: the locks of yes n are taken. P releases the family Parts that it keeps for nobody else, and the process that took the own Parts takes them.
+Q to P, not n: the promise of n is over, because of givesUp, of an error, of the end of the process that had it, or because that process took the locks before yours n. When Q ends, P does the same without a message.
+P to Q, not n: P does not use the yes n, since one of its locks is kept already for another process in an incompatible mode, or nobody needs an answer of n any more. Q forgets n, and passes that on. That .book gets notBooked.
+Both processes remember a yes n until taken n, not n or the end of Q.
+Each thread of Q looks for the books that have no answer after a try that failed, and when it asks a cursor that has no event; the first thread that finds a book answers it. A thread that waits for another thread of Q does not answer. So Q does not answer while its threads can enter, compute, are in a lambda or are in a .book.
+A thread of Q that waits for a process that Q started sends each book that has no answer to that process, with the same offer, and passes on the answer when that book still has none. Q passes on yours, taken and not at once, also while Q computes.
+P can have many books of Q without an answer, one for each .book of its threads and each one that P passes on.
+Each process that was started holds, while it runs, a shared lock of the operating system on its own byte of locks/processes, and on the byte of each process above it. The number of its byte is made of its process number and of the time of its start.
+Q and all the processes below Q have ended when the operating system process of Q has ended and P could take the exclusive lock of the byte of Q.
+A new process takes those shared locks, tells P the number of its byte, and starts its main only after an answer of P: so no main starts below a process that has ended.
+The file locks/processes is in the folder of fearlessManager, or in a folder of the logs of the program when no data project is mounted. Nothing is written in locks/processes.
+A process ends when its standard input reaches its end, or when its thread that reads it can not go on. The end of P, or of fearlessManager, closes that input: so when a process ends, the processes that it started end too.
+A stack overflow, a full memory or an interruption of the program leaves no lock taken: one thread of the library can take and release all the locks, and a release that a full memory stops is made a moment later. The threads that read the messages go on when the memory is full, and lose no message.
+An edit writes what it adds in a hidden file or folder .<uuid>.tmp of the root folder: the new file, the rewritten zip file, or the missing folders with the new file. Then one rename moves it to its place. A delete first renames what it deletes to .<uuid>.tmp. A .<uuid>.tmp that a process finds when it takes an edit lock is a leftover: an implementation can delete it at that moment.
