@@ -2,8 +2,9 @@ Default icons for Fearless
 
 Every icon is one SVG file.
 fearless.svg is the icon of Fearless and conflict.svg is its companion: these two are in no folder.
-Every other accepted icon is in one of 15 folders, chosen by what the picture shows.
+Every other accepted icon is in one of 16 folders, chosen by what the picture shows.
 Ask in this order; the first folder that fits holds the icon:
+- fearless: another design for the icon of Fearless or for its conflict icon, whatever is drawn on it;
 - sign: the plate of a road sign, whatever is drawn on it;
 - game: a scene of a computer game, or gear for playing at a table or on a screen, such as dice, cards or a gamepad; toys are in object;
 - sport: a sport: people doing it, its gear, its prizes;
@@ -32,6 +33,7 @@ The name is the only text about an icon, so the name says what a person would ty
 - A trade is followed by the tool or the clothes: archer_hood. A sport is followed by what is seen: gymnastics_rings.
 - A sign or a street thing drawn as one country draws it ends with the country: moose_sweden.
 - A game scene is the kind of game, then its world: pinball_vampire.
+- In fearless, the conflict icon of lion is lion_conflict; one more conflict icon of the same design adds one difference: tower_conflict_cracked.
 - A name does not repeat its folder, and has no number, no trademark, no name of an existing game and no name of a real person.
 - Every word is made of lowercase letters and digits and starts with a letter; words are joined by one underscore.
 
@@ -58,6 +60,7 @@ A computer icon gets a detail level, a computer thing and a state.
 A game icon gets a detail level, a game trope, a game kind, a look and a theme.
 A subject icon gets a detail level, a subject and a mood.
 A thing icon gets only its subject: the subject is the whole brief, with no mood or theme to colour it.
+A fearless icon gets only an idea for the icon of Fearless; its conflict icon shows the same design in trouble, and the blue part and the orange part share the trouble equally.
 The subjects fill the gaps of the family: kinds of icon that are common in free icon sets and missing here.
 A subject icon invites several uses: a lighthouse can stand for a notification centre, a guide or a game about ships.
 The finished icon does not need to show its inspiration.
