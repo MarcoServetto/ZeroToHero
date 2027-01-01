@@ -1,14 +1,17 @@
-Characters: ↦, #, read, edit, forever, aWhile, now, info, error, computes, runs, asks, waitsEvent, keeps, for, world, booked, notBooked
+Characters: ↦, #, read, edit, forever, aWhile, now, info, error, computes, runs, asks, waitsEvent, returned, stops, cut, keeps, for, world, booked, notBooked
 
-NonTerminals: Root, Process, Thread, Data, Mode, Lock, Locks, Patience, Info, Error, Infos, End, Children, Doing, Row, Rows, Promise, Promises, World, Answer
+NonTerminals: Root, Process, Thread, Data, Mode, Lock, Locks, Patience, Info, Error, Infos, End, Children, Doing, Stop, Row, Rows, Promise, Promises, World, Answer
 
 //me / 1 is the first process that me started, and me # 1 is the first thread of me.
 //A thread does one Doing at a time:
 //- runs(Locks,[Children]): in the lambda of a .locked or of a .lockedUpTo, that holds Locks; Children are the processes that its .book calls ask about. The threads that start in a lambda are part of that lambda, and have no row;
 //- asks(Patience,[Children],Locks): waits to start that lambda, or waits for the lock of one read or edit outside of a lambda;
 //- waitsEvent: asks a cursor of sys.manager.follow or of sys.manager.changes for an event;
+//- returned(End): the main has returned or thrown. It is the thread 1 of its process, and it waits for the end of all the processes that its process started;
 //- computes: everything else.
+//(Process ↦ stops(Info,Patience)): somebody called .terminate for Process, with Info and a time. Patience is aWhile, or now when that time is over. Each .terminate has its own row.
 //(Process ↦ End): Process and all the processes below it have ended.
+//(Process ↦ cut): a lambda that edits, of Process or of a process below it, was stopped in the middle, or this can not be known.
 Grammar:
 me, other in Root
 diary, music, notes in Data
@@ -23,8 +26,9 @@ Patience ::= forever | aWhile | now
 Infos ::= Info1 .. Infon
 End ::= info(Info) | error(Error)
 Children ::= ℕ1 .. ℕn
-Doing ::= computes | runs(Locks,[Children]) | asks(Patience,[Children],Locks) | waitsEvent
-Row ::= (Thread ↦ Doing) | (Process ↦ End)
+Doing ::= computes | runs(Locks,[Children]) | asks(Patience,[Children],Locks) | waitsEvent | returned(End)
+Stop ::= stops(Info,Patience) | cut
+Row ::= (Thread ↦ Doing) | (Process ↦ Stop) | (Process ↦ End)
 Rows ::= Row1 .. Rown
 Promise ::= (Thread keeps Lock for Thread')
 Promises ::= Promise1 .. Promisen
@@ -38,6 +42,8 @@ Signature: hasTwoRows([Rows]) holds
 Notation: hasTwoRows([_Rows (Thread ↦ _Doing) _Rows (Thread ↦ _Doing) _Rows]) holds
 
 Notation: hasTwoRows([_Rows (Process ↦ _End) _Rows (Process ↦ _End) _Rows]) holds
+
+Notation: hasTwoRows([_Rows (Process ↦ cut) _Rows (Process ↦ cut) _Rows]) holds
 
 Well formedness:
 in World ::= world([Rows],[Promises]) : not(hasTwoRows([Rows]) holds)
@@ -78,10 +84,74 @@ Notation: Lock isPromisedAgainst Thread within world(_Symbol,[_Promises (_Thread
 - Thread' ≠ Thread
 - Lock clashesWith Lock' holds
 
+Characters: isMarked, isStopping, isLate, isEnding, isTold, hasEdit, isOpen, isAfterOpen
+
+Signature: isMarked(Process,World) holds
+
+Notation: isMarked(Process,world([_Rows (Process ↦ stops(_Info,_Patience)) _Rows],_Symbol)) holds
+
+//Process stops when somebody called .terminate for it, or for a process above it. Then no thread of Process takes a lock, and all the rest goes on.
+Signature: Process isStopping within World holds
+
+Notation: Process isStopping within World holds where:
+- isMarked(Process,World) holds
+
+Notation: Process / _ℕ isStopping within World holds where:
+- Process isStopping within World holds
+
+//The time of that .terminate is over.
+Signature: Process isLate within World holds
+
+Notation: Process isLate within world([_Rows (Process ↦ stops(_Info,now)) _Rows],_Symbol) holds
+
+Notation: Process / _ℕ isLate within World holds where:
+- Process isLate within World holds
+
+//A lambda that edits is open in Process.
+Signature: hasEdit(Process,World) holds
+
+Notation: hasEdit(Process,World) holds where:
+- Process # _ℕ does runs(Locks,_Symbol) within World holds
+- (_Data ↦ edit) ∈ Locks holds
+
+//Process only waits for the end of the processes that it started, and then it ends. A lambda that edits can need the processes that its process started: so these go on until that lambda ends, or the time is over.
+Signature: Process isEnding within World holds
+
+Notation: Process isEnding within World holds where:
+- isTold(Process,World) holds
+- not(hasEdit(Process,World) holds)
+
+Notation: Process isEnding within World holds where:
+- Process isLate within World holds
+
+Signature: isTold(Process,World) holds
+
+Notation: isTold(Process,World) holds where:
+- isMarked(Process,World) holds
+
+Notation: isTold(Process / _ℕ,World) holds where:
+- Process isEnding within World holds
+
+Signature: Process isOpen within World holds
+
+Notation: Process isOpen within World holds where:
+- Process # _ℕ does _Doing within World holds
+
+//A process that was started before Process, by the same process, has not ended.
+Signature: isAfterOpen(Process,World) holds
+
+Notation: isAfterOpen(Process / ℕ,World) holds where:
+- Process / ℕ' isOpen within World holds
+- ℕ' ≤ ℕ holds
+- ℕ' ≠ ℕ
+
 Signature: Lock isTakenFor Thread within World holds
 
 Notation: Lock isTakenFor Thread within World holds where:
 - Lock isPromisedAgainst Thread within World holds
+
+Notation: _Lock isTakenFor Process # _ℕ within World holds where:
+- Process isStopping within World holds
 
 Notation: Lock isTakenFor Thread within World holds where:
 - Thread' has Lock' within World holds
@@ -111,7 +181,7 @@ Notation: waitsForOwn(Process # ℕ,Locks,World) holds where:
 
 Characters: needs, asksFor, isStuckAt, canBook, isAnswerTo
 
-//Thread waits for the end of Process', the first process of its list that has not ended.
+//Thread waits for the end of Process', the first process of its list that has not ended. The list of a main that has returned is all the processes that its process started.
 Signature: Thread needs Process' within World holds
 
 Notation: Process # ℕ' needs Process / ℕ within World holds where:
@@ -120,6 +190,11 @@ Notation: Process # ℕ' needs Process / ℕ within World holds where:
 - ..
 - Process / ℕn endedAs _End within World holds
 - not(Process / ℕ endedAs _End within World holds)
+
+Notation: Process # ℕ' needs Process / ℕ within World holds where:
+- Process # ℕ' does returned(_End) within World holds
+- Process / ℕ isOpen within World holds
+- not(isAfterOpen(Process / ℕ,World) holds)
 
 //Every process of the list has ended with its Info: only the locks are left.
 Signature: Thread asksFor Locks within World holds
@@ -208,6 +283,12 @@ A require @book([(me / 1 # 1 ↦ waitsEvent)],[]) ≡ {notBooked}
 Story: //it waits for a process that waits to edit Diary
 A require booked(me / 1 / 1 # 1,{(diary ↦ edit)}) ∈ book([(me / 1 # 1 ↦ asks(forever,[1],{(notes ↦ edit)})) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds
 A require booked(me / 1 / 1 # 1,{(diary ↦ edit)}) ∈ book([(me / 1 # 1 ↦ asks(now,[1],{})) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds
+
+Story: //its main has returned, and it waits for a process that waits to edit Diary
+A require booked(me / 1 / 1 # 1,{(diary ↦ edit)}) ∈ book([(me / 1 # 1 ↦ returned(info(hello))) (me / 1 / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)}))],[]) holds
+
+Story: //it stops: it can not take Notes any more, that is free
+A require @book([(me / 1 # 1 ↦ asks(forever,[],{(notes ↦ edit)})) (me / 1 ↦ stops(hello,aWhile))],[]) ≡ {notBooked}
 
 Story: //it waits first for a process that computes
 A require not(_Answer ∈ book([(me / 1 # 1 ↦ asks(forever,[1 2],{})) (me / 1 / 1 # 1 ↦ computes) (me / 1 / 2 # 1 ↦ waitsEvent)],[]) holds)
