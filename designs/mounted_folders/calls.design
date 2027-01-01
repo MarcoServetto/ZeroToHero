@@ -115,9 +115,11 @@ Define sync$start(Thread) returns ℕ:
 A fact isAllowed(Thread,start)
 B action sync$move(Thread starts(ℕ)) returns done
 
-Define sync$terminate(Thread,ℕ,Info) returns done:
+//Patience is aWhile, or now when the time is not positive.
+Define sync$terminate(Thread,ℕ,Info,Patience) returns Bool:
 A fact isAllowed(Thread,terminate)
-B action sync$move(Thread terminates(ℕ,Info)) returns done
+B action sync$move(Thread stops(ℕ,Info,Patience)) returns done
+C action sync$move(Thread sees(ℕ,Bool)) returns done
 
 Define sync$book(Thread,ℕ) returns Answer:
 A fact isAllowed(Thread,book)
@@ -261,10 +263,10 @@ Story:
 A action sync$start(Process # _ℕ) returns ℕ
 B after isDoing(Process / ℕ # 1,computes)
 
-Story: //the process that my process started ends too, and Diary is free
-A fact sync.world returns world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[])
-B action require sync$terminate(me # 1,1,hello) returns done
-C after sync.world returns world([(me # 1 ↦ computes) (me / 1 ↦ info(hello))],[])
+Story: //the process has ended by itself
+A fact sync.world returns world([(me # 1 ↦ computes) (me / 1 ↦ info(bye))],[])
+B action require sync$terminate(me # 1,1,hello,now) returns true
+C after sync.world returns world([(me # 1 ↦ computes) (me / 1 ↦ info(bye))],[])
 
 Story:
 A fact isDoing(Thread,runs(_Locks,_Symbol))
@@ -321,31 +323,26 @@ A fact disk.isReachable(diary)
 B action require sync$lockedUpTo(me # 1,now,[],{},{"a.Diary"},_Body) returns empty
 C after isDoing(me # 1,computes)
 
-Characters: exited, returned, returnedVoid, threw, terminated, killed
+Characters: exited, gave, gaveVoid, threw
 
 NonTerminals: Exit
 
-//How the main of a process ends. The operating system can end a process at any moment.
+//How the main of a process ends.
 Grammar:
 noInfo in Info
-notDeterministic in Error
-Exit ::= returned(Info) | returnedVoid | threw(Error) | terminated(Info) | killed
+Exit ::= gave(Info) | gaveVoid | threw(Error)
 
 Signature: exited(Exit) ≝ End
 
-Notation: exited(returned(Info)) ≝ info(Info)
+Notation: exited(gave(Info)) ≝ info(Info)
 
-Notation: exited(returnedVoid) ≝ info(noInfo)
+Notation: exited(gaveVoid) ≝ info(noInfo)
 
 Notation: exited(threw(Error)) ≝ error(Error)
 
-Notation: exited(terminated(Info)) ≝ info(Info)
-
-Notation: exited(killed) ≝ error(notDeterministic)
-
 Story:
-A require exited(returnedVoid) ≡ info(noInfo)
-A require exited(killed) ≡ error(notDeterministic)
+A require exited(gaveVoid) ≡ info(noInfo)
+A require exited(threw(crash)) ≡ error(crash)
 
 Axiom: no after line is about a change that comes from outside its Story while that Story happens.
 
@@ -355,7 +352,7 @@ Axiom: a Type is a type that implements base.DataRead. A Type of an edit, and a 
 
 Axiom: a read([Strs]) is the call sys.sync.read(data).read(path), and each read of the CapInputCursorNode that it gives. In a read of that CapInputCursorNode noResource is a non deterministic error: another process can have deleted the file.
 
-Axiom: a Process is a running main. A Root is a main that fearlessManager or a person started: (Root # 1 ↦ computes) for a new Root can appear at any moment. When fearlessManager ends, every main and every compilation that fearlessManager started ends.
+Axiom: a Process is a running main. A Root is a main that fearlessManager or a person started: (Root # 1 ↦ computes) for a new Root can appear at any moment. When fearlessManager ends, every compilation that fearlessManager started ends, and for each Root that fearlessManager started Root isKilled happens.
 
 Axiom: fearlessManager while it reads the data project Data, and a compile of Data, count as a Root with a thread that runs({(Data ↦ read)},[]). The 'edit lock' of designs/manager/FearlessManager is (Data ↦ edit).
 
@@ -363,14 +360,16 @@ Axiom: a process can start any main of its own project. A new process has the fi
 
 Axiom: only Process can name Process / ℕ: a RunningMain can not reach another process.
 
-Axiom: when no .locked, .lockedUpTo or .book asks for the End of a process, nobody is told that End, also when it is an error.
+Axiom: when no .locked, .lockedUpTo or .book asks for the End of a process, nobody is told that End, also when it is an error, and also when a main waits for that process after its return.
 
-Axiom: End in Process ends(End) is exited(Exit). Process ends(End) and terminates(ℕ,Info) are the end of a process together with all the processes below it: that Move happens when the last of them has ended.
+Axiom: End in Process # 1 mainEnds(End) is exited(Exit).
 
-Axiom: when .terminate or the operating system ends a process, the Move leaves of each of its lambdas happens at once. The processes below it can go on for some seconds.
+Axiom: the operating system can end a process at any moment. Then the locks of its lambdas are free at once, and the processes below it stop as after a .terminate with no time. Process isKilled happens when the last of them has ended. When the operating system ends a process, and a process below it does not run any more but does not end, nobody can find that one: then Process isKilled never happens.
 
-Axiom: runsOutOfTime happens when the time given to .lockedUpTo has passed. getsEvent happens when an event arrives, or when the time given to that method of the cursor has passed. Every other Move that ends a Doing of form asks(..) or a .book happens soon after it becomes possible, when it stays possible. When many threads can take the same lock, any of them can be the next one, also when they are threads of one process.
+Axiom: after stops(ℕ,Info,Patience) the threads of that process that compute go on up to its end, and they can print.
+
+Axiom: Thread runsOutOfTime happens when the time given to .lockedUpTo has passed, and Process runsOutOfTime when the time given to .terminate has passed. getsEvent happens when an event arrives, or when the time given to that method of the cursor has passed. Process ends(End), and every other Move that ends a Doing of form asks(..), a .book or a .terminate, happens soon after it becomes possible, when it stays possible. When many threads can take the same lock, any of them can be the next one, also when they are threads of one process.
 
 Axiom: outside of a lambda, an argument of a ForkJoin that is computed in parallel is a new thread, and needs its own iso sys. In a lambda it is a part of that lambda: two reads of one data project run together, and an edit of it runs alone.
 
-Axiom: when an argument of a ForkJoin throws an error, the later ones that are computed already are forgotten: they go on, and nobody sees their results. A forgotten argument starts no lambda, does not wait for another process, and uses no data project of a lambda that it did not start itself. A lambda that it is in goes on to its end, and its process ends only after that lambda.
+Axiom: when an argument of a ForkJoin throws an error, the later ones that are computed already are forgotten: they go on, and nobody sees their results. Outside of a lambda that it started itself, a forgotten argument starts no lambda and no process, does not wait for another process, and uses no data project. A lambda that it is in goes on to its end, and its process ends only after that lambda.

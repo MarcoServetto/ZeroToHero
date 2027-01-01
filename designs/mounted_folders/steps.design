@@ -1,9 +1,10 @@
-Characters: starts, forks, finishes, runsOutOfTime, enters, fails, givesUp, leaves, books, gets, asksEvent, getsEvent, terminates, ends, by
+Characters: starts, forks, finishes, mainEnds, runsOutOfTime, enters, fails, givesUp, leaves, books, gets, asksEvent, getsEvent, sees, true, false, ends, isKilled, by
 
-NonTerminals: Step, Move, Moves, Entry, Entries
+NonTerminals: Bool, Step, Move, Moves, Entry, Entries
 
 //What a thread can do outside of a lambda:
 //- forks(ℕ), finishes: a new thread of the same process starts, as for ForkJoin, and a thread ends;
+//- mainEnds(End): the main returns or throws;
 //- asks(Patience,[Children],Locks): calls .locked or .lockedUpTo, or a read or an edit;
 //- enters([Infos]): takes all of Locks at the same moment, and its lambda starts with Infos;
 //- fails(Error): the .locked throws Error;
@@ -14,17 +15,22 @@ NonTerminals: Step, Move, Moves, Entry, Entries
 //- leaves: the lambda ends, also with an error.
 //What both can do:
 //- starts(ℕ): .start, that gives the process number ℕ;
-//- terminates(ℕ,Info): .terminate.
-//Process ends(End): the main of Process returns or throws, or the operating system ends Process.
+//- stops(ℕ,Info,Patience), sees(ℕ,Bool): calls .terminate, and that .terminate returns Bool.
+//Process runsOutOfTime: the time of the .terminate for Process passes.
+//Process ends(End): Process ends by itself, after all the processes that it started.
+//Process isKilled: the operating system ends Process, and then all the processes below it. Nobody can know if one of its lambdas was stopped in the middle, so it counts as cut.
 Grammar:
+notDeterministic in Error
+Bool ::= true | false
 Step ::= starts(ℕ) | forks(ℕ) | finishes | asks(Patience,[Children],Locks) | enters([Infos]) | fails(Error) | runsOutOfTime | givesUp | leaves \
-  | books(ℕ) | gets(ℕ,Answer) | asksEvent | getsEvent | terminates(ℕ,Info)
-Move ::= Thread Step | Process ends(End)
+  | books(ℕ) | gets(ℕ,Answer) | asksEvent | getsEvent \
+  | mainEnds(End) | stops(ℕ,Info,Patience) | sees(ℕ,Bool)
+Move ::= Thread Step | Process runsOutOfTime | Process ends(End) | Process isKilled
 Moves ::= Move1 .. Moven
 Entry ::= Row | Promise
 Entries ::= Entry1 .. Entryn
 
-Characters: isIn, isBelow, isAbout, without, withoutAll, whenEnds, isTooEarly, isKept, isNextOf
+Characters: isIn, isBelow, isAbout, without, withoutAll, whenEnds, whenStops, isTooEarly, isKept, isNextOf, isCutWith, hasLambda, hasMain, hasReturned, hasOpen, isCut, mainOf
 
 Signature: Process isIn World holds
 
@@ -41,6 +47,8 @@ Signature: Entry isAbout Process holds
 Notation: (Process # _ℕ ↦ _Doing) isAbout Process holds
 
 Notation: (Process ↦ _End) isAbout Process holds
+
+Notation: (Process ↦ _Stop) isAbout Process holds
 
 Notation: (_Thread keeps _Lock for Process # _ℕ) isAbout Process holds
 
@@ -75,14 +83,77 @@ Notation: [Entry Entries] withoutAll Process ≝ [Entry Entries'] where:
 - not(Process' isBelow Process holds)
 - [Entries] withoutAll Process ≡ [Entries']
 
+Signature: isCut(Process,World) holds
+
+Notation: isCut(Process,world([_Rows (Process ↦ cut) _Rows],_Symbol)) holds
+
+Signature: hasMain(Process,World) holds
+
+Notation: hasMain(Process,World) holds where:
+- Process # 1 does _Doing within World holds
+
+Signature: hasReturned(Process,World) holds
+
+Notation: hasReturned(Process,World) holds where:
+- Process # 1 does returned(_End) within World holds
+
+//A process that Process started has not ended.
+Signature: hasOpen(Process,World) holds
+
+Notation: hasOpen(Process,World) holds where:
+- Process / _ℕ isOpen within World holds
+
+Signature: hasLambda(Process,World) holds
+
+Notation: hasLambda(Process,World) holds where:
+- Process # _ℕ does runs(_Locks,_Symbol) within World holds
+
+//When Process ends now, a lambda that edits is stopped in the middle, or was: in Process, or in a process below it. All of those have ended.
+Signature: isCutWith(Process,World) holds
+
+Notation: isCutWith(Process,World) holds where:
+- hasEdit(Process,World) holds
+
+Notation: isCutWith(Process,World) holds where:
+- isCut(Process / _ℕ,World) holds
+
 //When Process ends, all the processes below Process have ended.
 Signature: whenEnds(World,Process,End) ≝ World'
 
 Notation: whenEnds(World,Process,End) ≝ world([Rows' (Process ↦ End)],[Promises']) where:
 - World = world([Rows],[Promises])
-- Process # _ℕ does _Doing within World holds
+- Process isOpen within World holds
+- not(isCutWith(Process,World) holds)
 - [Rows] withoutAll Process ≡ [Rows']
 - [Promises] withoutAll Process ≡ [Promises']
+
+Notation: whenEnds(World,Process,End) ≝ world([Rows' (Process ↦ End) (Process ↦ cut)],[Promises']) where:
+- World = world([Rows],[Promises])
+- Process isOpen within World holds
+- isCutWith(Process,World) holds
+- [Rows] withoutAll Process ≡ [Rows']
+- [Promises] withoutAll Process ≡ [Promises']
+
+Signature: whenStops(World,Process,Info,Patience) ≝ World'
+
+Notation: whenStops(World,Process,Info,Patience) ≝ world([Rows (Process ↦ stops(Info,Patience))],[Promises]) where:
+- World = world([Rows],[Promises])
+- Process isOpen within World holds
+
+//The End of a process that does not wait for its main: the one of its main, when that has returned already; or the Info of the last .terminate for it; or an error.
+Signature: mainOf(Process,World) ≝ End
+
+Notation: mainOf(Process,World) ≝ End where:
+- Process # 1 does returned(End) within World holds
+
+Notation: mainOf(Process,World) ≝ info(Info) where:
+- not(hasReturned(Process,World) holds)
+- World = world([_Rows (Process ↦ stops(Info,_Patience)) Rows],_Symbol)
+- not(isMarked(Process,world([Rows],[])) holds)
+
+Notation: mainOf(Process,World) ≝ error(notDeterministic) where:
+- not(hasReturned(Process,World) holds)
+- not(isMarked(Process,World) holds)
 
 //A try of Thread to enter can fail.
 Signature: isTooEarly(Thread,World) holds
@@ -116,16 +187,18 @@ Signature: World → World' by Move holds
 Notation: World → world([Rows (Process # ℕ' ↦ Doing) Rows' (Process / ℕ # 1 ↦ computes)],[Promises]) by Process # ℕ' starts(ℕ) holds where:
 - World = world([Rows (Process # ℕ' ↦ Doing) Rows'],[Promises])
 - Doing = computes or Doing = runs(_Locks,_Symbol)
+- not(Process isEnding within World holds)
 - ℕ isNextOf (Process,World) holds
 
 Notation: World → world([Rows (Process # ℕ' ↦ computes) Rows' (Process # ℕ ↦ computes)],[Promises]) by Process # ℕ' forks(ℕ) holds where:
 - World = world([Rows (Process # ℕ' ↦ computes) Rows'],[Promises])
 - not(Process # ℕ does _Doing within World holds)
 
-//The last thread of a process does not finish: the process ends.
-Notation: World → world([Rows Rows'],[Promises]) by Process # ℕ finishes holds where:
-- World = world([Rows (Process # ℕ ↦ computes) Rows'],[Promises])
-- Process # _ℕ does _Doing within world([Rows Rows'],[Promises]) holds
+//The thread 1 is the main: it returns.
+Notation: world([Rows (Process # ℕ ↦ computes) Rows'],[Promises]) → world([Rows Rows'],[Promises]) by Process # ℕ finishes holds where:
+- ℕ ≠ 1
+
+Notation: world([Rows (Process # 1 ↦ computes) Rows'],[Promises]) → world([Rows (Process # 1 ↦ returned(End)) Rows'],[Promises]) by Process # 1 mainEnds(End) holds
 
 Notation: World → world([Rows (Process # ℕ ↦ asks(Patience,[ℕ1 .. ℕn],Locks)) Rows'],[Promises]) by Process # ℕ asks(Patience,[ℕ1 .. ℕn],Locks) holds where:
 - World = world([Rows (Process # ℕ ↦ computes) Rows'],[Promises])
@@ -164,31 +237,65 @@ Notation: World → world([Rows (Process # ℕ' ↦ runs(Locks,[Children ℕ])) 
 - World = world([Rows (Process # ℕ' ↦ runs(Locks,[Children])) Rows'],[Promises])
 - Process / ℕ isIn World holds
 
-Notation: World → world([Rows (Thread ↦ runs(Locks,[Children Children'])) Rows'],[Promises]) by Thread gets(ℕ,Answer) holds where:
-- World = world([Rows (Thread ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
-- Answer isAnswerTo (Thread,ℕ,World) holds
+Notation: World → world([Rows (Process # ℕ' ↦ runs(Locks,[Children Children'])) Rows'],[Promises]) by Process # ℕ' gets(ℕ,Answer) holds where:
+- World = world([Rows (Process # ℕ' ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
+- not(Process isEnding within World holds)
+- Answer isAnswerTo (Process # ℕ',ℕ,World) holds
 - not(Answer = booked(_Thread,_Locks))
 
-Notation: World → world([Rows (Thread ↦ runs(Locks,[Children Children'])) Rows'],[Promises (Thread keeps Lock1 for Thread') .. (Thread keeps Lockn for Thread')]) by Thread gets(ℕ,booked(Thread',{Lock1 ,.., Lockn})) holds where:
-- World = world([Rows (Thread ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
-- booked(Thread',{Lock1 ,.., Lockn}) isAnswerTo (Thread,ℕ,World) holds
+Notation: World → world([Rows (Process # ℕ' ↦ runs(Locks,[Children Children'])) Rows'],[Promises (Process # ℕ' keeps Lock1 for Thread') .. (Process # ℕ' keeps Lockn for Thread')]) by Process # ℕ' gets(ℕ,booked(Thread',{Lock1 ,.., Lockn})) holds where:
+- World = world([Rows (Process # ℕ' ↦ runs(Locks,[Children ℕ Children'])) Rows'],[Promises])
+- not(Process isEnding within World holds)
+- booked(Thread',{Lock1 ,.., Lockn}) isAnswerTo (Process # ℕ',ℕ,World) holds
 
 Notation: world([Rows (Thread ↦ computes) Rows'],[Promises]) → world([Rows (Thread ↦ waitsEvent) Rows'],[Promises]) by Thread asksEvent holds
 
 Notation: world([Rows (Thread ↦ waitsEvent) Rows'],[Promises]) → world([Rows (Thread ↦ computes) Rows'],[Promises]) by Thread getsEvent holds
 
-Notation: World → World' by Process # ℕ' terminates(ℕ,Info) holds where:
+Notation: World → World' by Process # ℕ' stops(ℕ,Info,Patience) holds where:
 - Process # ℕ' does Doing within World holds
 - Doing = computes or Doing = runs(_Locks,_Symbol)
-- whenEnds(World,Process / ℕ,info(Info)) ≡ World'
+- Patience ≠ forever
+- whenStops(World,Process / ℕ,Info,Patience) ≡ World'
 
-Notation: World → World by Process # ℕ' terminates(ℕ,_Info) holds where:
+Notation: World → World by Process # ℕ' stops(ℕ,_Info,Patience) holds where:
+- Process # ℕ' does Doing within World holds
+- Doing = computes or Doing = runs(_Locks,_Symbol)
+- Patience ≠ forever
+- Process / ℕ endedAs _End within World holds
+
+Notation: World → World by Process # ℕ' sees(ℕ,false) holds where:
+- Process # ℕ' does Doing within World holds
+- Doing = computes or Doing = runs(_Locks,_Symbol)
+- isCut(Process / ℕ,World) holds
+
+Notation: World → World by Process # ℕ' sees(ℕ,true) holds where:
 - Process # ℕ' does Doing within World holds
 - Doing = computes or Doing = runs(_Locks,_Symbol)
 - Process / ℕ endedAs _End within World holds
+- not(isCut(Process / ℕ,World) holds)
+
+Notation: world([Rows (Process ↦ stops(Info,aWhile)) Rows'],[Promises]) → world([Rows (Process ↦ stops(Info,now)) Rows'],[Promises]) by Process runsOutOfTime holds
+
+//The main has returned, and each lambda of the other threads has ended.
+Notation: World → World' by Process ends(End) holds where:
+- Process # 1 does returned(End) within World holds
+- not(hasOpen(Process,World) holds)
+- not(hasLambda(Process,World) holds)
+- whenEnds(World,Process,End) ≡ World'
 
 Notation: World → World' by Process ends(End) holds where:
+- Process isEnding within World holds
+- not(hasOpen(Process,World) holds)
+- mainOf(Process,World) ≡ End
 - whenEnds(World,Process,End) ≡ World'
+
+Notation: World → world([Rows' (Process ↦ End) (Process ↦ cut)],[Promises']) by Process isKilled holds where:
+- World = world([Rows],[Promises])
+- Process isOpen within World holds
+- mainOf(Process,World) ≡ End
+- [Rows] withoutAll Process ≡ [Rows']
+- [Promises] withoutAll Process ≡ [Promises']
 
 Characters: isWrong, isWhole
 
@@ -202,6 +309,18 @@ Notation: isWrong(World) holds where:
 Notation: isWrong(World) holds where: //an ended process has a thread
 - Process endedAs _End within World holds
 - Process # _ℕ does _Doing within World holds
+
+Notation: isWrong(World) holds where: //an ended process still stops
+- World = world([_Rows (Process ↦ stops(_Info,_Patience)) _Rows],_Symbol)
+- not(Process isOpen within World holds)
+
+Notation: isWrong(World) holds where: //a process that has not ended is cut
+- World = world([_Rows (Process ↦ cut) _Rows],_Symbol)
+- not(Process endedAs _End within World holds)
+
+Notation: isWrong(World) holds where: //a process has no main
+- Process # _ℕ does _Doing within World holds
+- not(hasMain(Process,World) holds)
 
 Notation: isWrong(World) holds where: //a number of a process is missing
 - Process / ℕ' isIn World holds
@@ -251,8 +370,10 @@ B require not(isWrong(World') holds)
 Story: //what is kept for Thread stays, as long as Thread asks
 A fact not(isWrong(World) holds)
 A fact isKept(Lock,Thread,World) holds
+A fact Thread = Process # _ℕ
 A fact World → World' by _Move holds
 A fact Thread does asks(_Patience,_Symbol,_Locks) within World' holds
+A fact not(Process isStopping within World' holds)
 B require isKept(Lock,Thread,World') holds
 
 Story:
@@ -260,24 +381,40 @@ A fact World → _World by Thread enters([Infos]) holds
 A fact World → _World by Thread enters([Infos']) holds
 B require Infos = Infos'
 
-Characters: isActive, isLive, goesOn
+Characters: isActive, isLive, goesOn, isNext
 
 Signature: isActive(World) holds
 
 Notation: isActive(World) holds where:
-- _Thread does Doing within World holds
+- Process # _ℕ does Doing within World holds
 - Doing ∈ {computes,waitsEvent} holds or Doing = runs(_Locks,[])
+- not(Process isEnding within World holds)
+
+//Step is the end of a wait.
+Signature: Step isNext holds
+
+Notation: enters([_Infos]) isNext holds
+
+Notation: fails(_Error) isNext holds
+
+Notation: runsOutOfTime isNext holds
+
+Notation: givesUp isNext holds
+
+Notation: gets(_ℕ,_Answer) isNext holds
 
 Terminology isLive(World):
 A fact _Thread does _Doing within World holds
 
 Terminology goesOn(World):
 A fact World → _World by _Thread Step holds
-A fact not(Step = starts(_ℕ))
-A fact not(Step = books(_ℕ))
-A fact not(Step = terminates(_ℕ,_Info))
+A fact Step isNext holds
 
-Story: //no deadlock: when no thread computes, waits for an event or is in a lambda outside of .book, one of those that wait can go on
+Terminology goesOn(World):
+A fact World → _World by _Process ends(_End) holds
+
+Story: //no deadlock: when no thread computes, waits for an event or is in a lambda outside of .book, one of those that wait can go on, or a process can end.
+//This is without the end of the time of a .terminate, and without the threads that compute in a process that is ending: nobody waits for them.
 A fact not(isWrong(World) holds)
 A fact isLive(World)
 A fact not(isActive(World) holds)
@@ -318,13 +455,13 @@ A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ ask
   me # 1 leaves]) ≡ World
 B require canDo(World,other # 1 enters([]))
 
-Story: //I end before the booked process took Diary: it ends too, and Diary is for any process
+Story: //I am killed before the booked process took Diary: it ends too, and Diary is for any process
 A fact after(world([(me # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[]),[ \
   me # 1 books(1) \
   me # 1 gets(1,booked(me / 1 # 1,{(diary ↦ edit)})) \
   me # 1 leaves \
-  me ends(info(hello))]) ≡ World
-B require World = world([(other # 1 ↦ asks(forever,[],{(diary ↦ read)})) (me ↦ info(hello))],[])
+  me isKilled]) ≡ World
+B require World = world([(other # 1 ↦ asks(forever,[],{(diary ↦ read)})) (me ↦ error(notDeterministic)) (me ↦ cut)],[])
 B require canDo(World,other # 1 enters([]))
 
 Story: //I and another process each wait for what the other one holds, for our processes: both leave
@@ -364,9 +501,64 @@ A fact World = world([(me # 1 ↦ asks(now,[1 2],{})) (me / 1 ↦ error(crash)) 
 B require canDo(World,me # 1 givesUp)
 B require not(canDo(World,me # 1 fails(crash)))
 
-Story: //.terminate ends also the processes below, and an ended process keeps its Info
-A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[]),[ \
-  me # 1 terminates(1,hello) \
-  me # 1 terminates(1,bye) \
-  me # 1 asks(forever,[1],{(diary ↦ edit)})]) ≡ World
-B require canDo(World,me # 1 enters([hello]))
+Story: //my main returns while the process that I started still runs: I end after it
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[]),[me # 1 mainEnds(info(hello))]) ≡ World
+A fact after(World,[me / 1 # 1 leaves me / 1 # 1 mainEnds(info(bye)) me / 1 ends(info(bye))]) ≡ World'
+B require not(canDo(World,me ends(info(hello))))
+B require canDo(World',me ends(info(hello)))
+
+Story: //.terminate waits for a lambda that edits: nobody is cut
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[]),[me # 1 stops(1,hello,aWhile)]) ≡ World
+A fact after(World,[me / 1 # 1 leaves me / 1 ends(info(hello))]) ≡ World'
+B require not(canDo(World,me / 1 ends(info(hello))))
+B require canDo(World',me # 1 sees(1,true))
+
+Story: //the time is over before that lambda ends
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[]))],[]),[ \
+  me # 1 stops(1,hello,aWhile) \
+  me / 1 runsOutOfTime \
+  me / 1 ends(info(hello))]) ≡ World
+B require canDo(World,me # 1 sees(1,false))
+
+Story: //a thread that computes, and a lambda that only reads, are stopped at once
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ read)},[])) (me / 1 # 2 ↦ computes)],[]),[me # 1 stops(1,hello,aWhile) me / 1 ends(info(hello))]) ≡ World
+B require canDo(World,me # 1 sees(1,true))
+
+Story: //the processes below end first. The time is over for all of them: the first process is not cut, and the one below it is
+A require not(canDo(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 ↦ stops(hello,now))],[]),me / 1 ends(info(hello))))
+A require after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 ↦ stops(hello,now))],[]),[me / 1 / 1 ends(error(notDeterministic))]) ≡ world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,now)) (me / 1 / 1 ↦ error(notDeterministic)) (me / 1 / 1 ↦ cut)],[])
+A require after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,now)) (me / 1 / 1 ↦ error(notDeterministic)) (me / 1 / 1 ↦ cut)],[]),[me / 1 ends(info(hello))]) ≡ world([(me # 1 ↦ computes) (me / 1 ↦ info(hello)) (me / 1 ↦ cut)],[])
+A require canDo(world([(me # 1 ↦ computes) (me / 1 ↦ info(hello)) (me / 1 ↦ cut)],[]),me # 1 sees(1,false))
+
+Story: //after .terminate a thread takes no lock, also when a lock is kept for it: that lock is free after its end
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[(me # 1 keeps (diary ↦ edit) for me / 1 # 1)]),[me # 1 stops(1,hello,aWhile)]) ≡ World
+A fact after(World,[me / 1 ends(info(hello))]) ≡ World'
+B require not(canDo(World,me / 1 # 1 enters([])))
+B require canDo(World',other # 1 enters([]))
+
+Story: //a process that stops has a lambda that edits, and this lambda waits in a .book for a process that computes: that one goes on, and the lambda gets its Info
+A fact World = world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[1])) (me / 1 / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,aWhile))],[])
+B require not(canDo(World,me / 1 / 1 ends(error(notDeterministic))))
+B require after(World,[me / 1 / 1 # 1 mainEnds(info(bye)) me / 1 / 1 ends(info(bye))]) ≡ world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[1])) (me / 1 ↦ stops(hello,aWhile)) (me / 1 / 1 ↦ info(bye))],[])
+
+Story: //that lambda has ended: now the process below ends too, and its process starts no other one
+A fact World = world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,aWhile))],[])
+B require canDo(World,me / 1 / 1 ends(error(notDeterministic)))
+B require not(canDo(World,me / 1 # 1 starts(2)))
+
+Story: //two .terminate: the shorter time counts
+A require after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[])) (me / 1 ↦ stops(hello,aWhile)) (me / 1 ↦ stops(bye,now))],[]),[me / 1 ends(info(bye))]) ≡ world([(me # 1 ↦ computes) (me / 1 ↦ info(bye)) (me / 1 ↦ cut)],[])
+
+Story: //the time is over while a lambda that edits waits in a .book: that .book does not return any more, so the lambda counts as cut
+A fact World = world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[1])) (me / 1 ↦ stops(hello,now)) (me / 1 / 1 ↦ error(notDeterministic))],[])
+B require not(canDo(World,me / 1 # 1 gets(1,error(notDeterministic))))
+B require after(World,[me / 1 ends(info(hello))]) ≡ world([(me # 1 ↦ computes) (me / 1 ↦ info(hello)) (me / 1 ↦ cut)],[])
+
+Story: //.terminate of a process that has ended changes nothing
+A require after(world([(me # 1 ↦ computes) (me / 1 ↦ info(hello))],[]),[me # 1 stops(1,bye,aWhile)]) ≡ world([(me # 1 ↦ computes) (me / 1 ↦ info(hello))],[])
+
+Story: //a main that has returned keeps its End, and .terminate gives the Info of a process whose main has not returned
+A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ returned(info(bye))) (me / 2 # 1 ↦ computes)],[]),[ \
+  me # 1 stops(2,bye,now)]) ≡ World
+B require canDo(World,me / 2 ends(info(bye)))
+B require canDo(World,me / 1 ends(info(bye)))
