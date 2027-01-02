@@ -1,4 +1,4 @@
-Characters: starts, forks, finishes, mainEnds, runsOutOfTime, enters, fails, givesUp, leaves, books, gets, asksEvent, getsEvent, sees, true, false, ends, isKilled, by
+Characters: starts, forks, finishes, mainEnds, runsOutOfTime, enters, fails, givesUp, givesBack, leaves, books, gets, asksEvent, getsEvent, sees, true, false, ends, isKilled, by
 
 NonTerminals: Bool, Step, Move, Moves, Entry, Entries
 
@@ -9,6 +9,7 @@ NonTerminals: Bool, Step, Move, Moves, Entry, Entries
 //- enters([Infos]): takes all of Locks at the same moment, and its lambda starts with Infos;
 //- fails(Error): the .locked throws Error;
 //- runsOutOfTime, givesUp: the time of a .lockedUpTo passes, and the .lockedUpTo returns .empty;
+//- givesBack: its process stops, and the lambda that booked it has ended: nothing is kept for it any more;
 //- asksEvent, getsEvent: a cursor of sys.manager.follow or of sys.manager.changes.
 //What a lambda can do:
 //- books(ℕ), gets(ℕ,Answer): calls .book, and that .book returns;
@@ -22,7 +23,7 @@ NonTerminals: Bool, Step, Move, Moves, Entry, Entries
 Grammar:
 notDeterministic in Error
 Bool ::= true | false
-Step ::= starts(ℕ) | forks(ℕ) | finishes | asks(Patience,[Children],Locks) | enters([Infos]) | fails(Error) | runsOutOfTime | givesUp | leaves \
+Step ::= starts(ℕ) | forks(ℕ) | finishes | asks(Patience,[Children],Locks) | enters([Infos]) | fails(Error) | runsOutOfTime | givesUp | givesBack | leaves \
   | books(ℕ) | gets(ℕ,Answer) | asksEvent | getsEvent \
   | mainEnds(End) | stops(ℕ,Info,Patience) | sees(ℕ,Bool)
 Move ::= Thread Step | Process runsOutOfTime | Process ends(End) | Process isKilled
@@ -30,7 +31,7 @@ Moves ::= Move1 .. Moven
 Entry ::= Row | Promise
 Entries ::= Entry1 .. Entryn
 
-Characters: isIn, isBelow, isAbout, without, withoutAll, whenEnds, whenStops, isTooEarly, isKept, isNextOf, isCutWith, hasLambda, hasMain, hasReturned, hasOpen, isCut, mainOf
+Characters: isIn, isBelow, isAbout, without, withoutAll, whenEnds, whenStops, isTooEarly, isKept, stillHolds, isNextOf, isCutWith, hasLambda, hasMain, hasReturned, hasOpen, isCut, mainOf
 
 Signature: Process isIn World holds
 
@@ -55,6 +56,13 @@ Notation: (_Thread keeps _Lock for Process # _ℕ) isAbout Process holds
 Signature: isKept(Lock,Thread,World) holds
 
 Notation: isKept(Lock,Thread,world(_Symbol,[_Promises (_Thread keeps Lock for Thread) _Promises])) holds
+
+//The lambda of Thread holds Lock, in the same mode or to edit.
+Signature: stillHolds(Thread,Lock,World) holds
+
+Notation: stillHolds(Thread,Lock,World) holds where:
+- Thread does runs(Locks,_Symbol) within World holds
+- Locks covers Lock holds
 
 Signature: [Promises] without Thread ≝ [Promises']
 
@@ -230,6 +238,13 @@ Notation: World → world([Rows (Thread ↦ computes) Rows'],[Promises']) by Thr
 - World = world([Rows (Thread ↦ asks(now,_Symbol,_Locks)) Rows'],[Promises])
 - isTooEarly(Thread,World) holds
 - [Promises] without Thread ≡ [Promises']
+
+Notation: World → world([Rows],[Promises']) by Process # ℕ givesBack holds where:
+- World = world([Rows],[Promises])
+- Process isStopping within World holds
+- World = world([Rows],[_Promises (Thread keeps Lock for Process # ℕ) _Promises])
+- not(stillHolds(Thread,Lock,World) holds)
+- [Promises] without Process # ℕ ≡ [Promises']
 
 Notation: world([Rows (Thread ↦ runs(_Locks,[])) Rows'],[Promises]) → world([Rows (Thread ↦ computes) Rows'],[Promises]) by Thread leaves holds
 
@@ -530,11 +545,13 @@ A require after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 /
 A require after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,now)) (me / 1 / 1 ↦ error(notDeterministic)) (me / 1 / 1 ↦ cut)],[]),[me / 1 ends(info(hello))]) ≡ world([(me # 1 ↦ computes) (me / 1 ↦ info(hello)) (me / 1 ↦ cut)],[])
 A require canDo(world([(me # 1 ↦ computes) (me / 1 ↦ info(hello)) (me / 1 ↦ cut)],[]),me # 1 sees(1,false))
 
-Story: //after .terminate a thread takes no lock, also when a lock is kept for it: that lock is free after its end
+Story: //after .terminate a thread takes no lock, also when a lock is kept for it: that lock is free when it gives it back, or after its end
 A fact after(world([(me # 1 ↦ computes) (me / 1 # 1 ↦ asks(forever,[],{(diary ↦ edit)})) (other # 1 ↦ asks(forever,[],{(diary ↦ read)}))],[(me # 1 keeps (diary ↦ edit) for me / 1 # 1)]),[me # 1 stops(1,hello,aWhile)]) ≡ World
 A fact after(World,[me / 1 ends(info(hello))]) ≡ World'
+A fact after(World,[me / 1 # 1 givesBack]) ≡ World''
 B require not(canDo(World,me / 1 # 1 enters([])))
 B require canDo(World',other # 1 enters([]))
+B require canDo(World'',other # 1 enters([]))
 
 Story: //a process that stops has a lambda that edits, and this lambda waits in a .book for a process that computes: that one goes on, and the lambda gets its Info
 A fact World = world([(me # 1 ↦ computes) (me / 1 # 1 ↦ runs({(diary ↦ edit)},[1])) (me / 1 / 1 # 1 ↦ computes) (me / 1 ↦ stops(hello,aWhile))],[])
