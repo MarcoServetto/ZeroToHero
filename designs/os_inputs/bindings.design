@@ -1,0 +1,114 @@
+Modules: manager, gui, person
+
+Characters: ↦, bind, unbind
+
+NonTerminals: ProjectName, Family, Value, Binding, Bindings, KeyCommand
+
+Grammar:
+ProjectName ::= Str
+Family ::= Str
+Value ::= Str
+Binding ::= (Press ↦ Value)
+Bindings ::= Binding1 .. Bindingn
+KeyCommand ::= bind(ProjectName,Family,Press,Value) | unbind(ProjectName,Family,Press)
+
+Characters: isWrong, valueOf, reservedReachedBy
+
+Well formedness:
+in Binding ::= (Press ↦ Value) : not(isReserved(Press) holds)
+in Bindings ::= Binding1 .. Bindingn : not(isWrong(Binding1 .. Bindingn) holds)
+
+Signature: isWrong(Binding1 .. Bindingn) holds
+
+Notation: isWrong(Binding1 .. Bindingn (Press ↦ _Value) Binding'1 .. Binding'm (Press ↦ _Value) Binding''1 .. Binding''k) holds
+
+Notation: isWrong(Binding1 .. Bindingn) holds where:
+- Bindingi = (press(Mods,_Key) ↦ _Value)
+- Bindingj = (press({},Modifier) ↦ _Value)
+- Modifier ∈ Mods holds
+
+Signature: valueOf([Bindings],Press) ≝ Value
+
+Notation: valueOf([_Bindings (Press ↦ Value) _Bindings],Press) ≝ Value
+
+Notation: valueOf([Bindings],press(Mods,Key)) ≝ valueOf([Bindings],press(Mods ∖ {Modifier},Key)) where:
+- [Bindings] = [_Bindings (press({},Modifier) ↦ _Value) _Bindings]
+
+Signature: Symbol ∈ reservedReachedBy([Bindings],Binding) holds
+
+Notation: Press ∈ reservedReachedBy([Bindings],Binding) holds where:
+- isReserved(Press) holds
+- valueOf([Bindings Binding],Press) ≡ _Value
+- not(valueOf([Bindings],Press) ≡ _Value)
+
+Story:
+A require isWrong((press({},"Shift") ↦ "Run") (press({"Shift"},"KeyA") ↦ "Dive")) holds
+
+Story:
+A fact [Bindings] = [(press({},"Ctrl") ↦ "Crouch") (press({},"Alt") ↦ "Walk")]
+B require @reservedReachedBy([Bindings],(press({},"KeyT") ↦ "Talk")) ≡ {press({"Ctrl","Alt"},"KeyT")}
+
+Characters: .bindings, .familyHas, $do, cannotBind, leadsTo
+
+Todo: manager.familyHas(ProjectName,Family,Value)
+
+Todo: manager.bindings(ProjectName,Family) returns [Bindings]
+
+Todo: manager$do(KeyCommand) returns done
+
+Todo: manager$do(bind(ProjectName,Family,Press,Value)) throws cannotBind
+
+Story:
+A require hasOutcome(manager.bindings(ProjectName,Family))
+
+Story:
+A fact manager.bindings(ProjectName,Family) returns [_Bindings (_Press ↦ Value) _Bindings]
+B require manager.familyHas(ProjectName,Family,Value)
+
+Terminology bind(ProjectName,Family,Press,Value) leadsTo [Bindings']:
+A fact manager.familyHas(ProjectName,Family,Value)
+A fact manager.bindings(ProjectName,Family) returns [Bindings]
+A fact [Bindings'] = [Bindings (Press ↦ Value)]
+
+Story:
+A fact bind(ProjectName,Family,Press,Value) leadsTo [Bindings]
+B action require manager$do(bind(ProjectName,Family,Press,Value)) returns done
+C after manager.bindings(ProjectName,Family) returns [Bindings]
+
+Story:
+A invariant fact manager.bindings(ProjectName',Family') returns [Bindings]
+A fact not(bind(ProjectName,Family,Press,Value) leadsTo [_Bindings])
+B action require manager$do(bind(ProjectName,Family,Press,Value)) throws cannotBind
+
+Story:
+A fact manager.bindings(ProjectName,Family) returns [Bindings (Press ↦ _Value) Bindings']
+B action require manager$do(unbind(ProjectName,Family,Press)) returns done
+C after manager.bindings(ProjectName,Family) returns [Bindings Bindings']
+
+Story:
+A invariant fact manager.bindings(ProjectName,Family) returns [Bindings]
+A fact not(KeyCommand = bind(ProjectName,Family,_Press,_Value))
+A fact not(KeyCommand = unbind(ProjectName,Family,_Press))
+B action manager$do(KeyCommand) returns done
+
+Characters: reachesReserved, $ticksToAcceptReserved
+
+Todo: person$ticksToAcceptReserved(Set) returns Bool
+
+Terminology KeyCommand reachesReserved Set:
+A fact KeyCommand leadsTo [Bindings Binding]
+A fact @reservedReachedBy([Bindings],Binding) ≡ Set
+A fact Set ≠ {}
+
+Define gui$do(KeyCommand) returns done:
+A fact not(KeyCommand reachesReserved _Set)
+B action propagate manager$do(KeyCommand) returns done
+
+Define gui$do(KeyCommand) returns done:
+A fact KeyCommand reachesReserved Set
+B action person$ticksToAcceptReserved(Set) returns True
+C action propagate manager$do(KeyCommand) returns done
+
+Define gui$do(KeyCommand) returns done:
+A fact KeyCommand reachesReserved Set
+B action person$ticksToAcceptReserved(Set) returns False
