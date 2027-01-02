@@ -1,0 +1,134 @@
+Modules: manager, gui, person
+
+Characters: ↦, bind, unbind
+
+NonTerminals: Name, Family, Value, Binding, Bindings, KeyCommand
+
+Grammar:
+Name ::= Str
+Family ::= Str
+Value ::= Str
+Binding ::= (Press ↦ Value)
+Bindings ::= Binding1 .. Bindingn
+KeyCommand ::= bind(Name,Family,Press,Value) | unbind(Name,Family,Press)
+
+Characters: isWrong, boundModifiers, boundTo, valueOf, without, blockedBy
+
+Well formedness:
+in Binding ::= (Press ↦ Value) : isBindable(Press) holds
+in Bindings ::= Binding1 .. Bindingn : not(isWrong(Binding1 .. Bindingn) holds)
+
+Signature: isWrong(Binding1 .. Bindingn) holds
+
+Notation: isWrong(Binding1 .. Bindingn (Press ↦ _Value) Binding'1 .. Binding'm (Press ↦ _Value) Binding''1 .. Binding''k) holds
+
+Notation: isWrong(Binding1 .. Bindingn) holds where:
+- Bindingi = (press(Mods,_Key) ↦ _Value)
+- Bindingj = (press(_Mods,Modifier) ↦ _Value)
+- Modifier ∈ Mods holds
+
+Signature: Symbol ∈ boundModifiers([Bindings]) holds
+
+Notation: Modifier ∈ boundModifiers([_Bindings (press(_Mods,Modifier) ↦ _Value) _Bindings]) holds
+
+Signature: boundTo([Bindings],Press) ≝ Value
+
+Notation: boundTo([Bindings],press(Mods,Key)) ≝ Value where:
+- [Bindings] = [_Bindings (press(Mods',Key) ↦ Value) _Bindings]
+- @boundModifiers([Bindings]) ≡ Set
+- Mods ∖ Set ≡ Set'
+- Set' ⊆ Mods' holds
+- Mods' ⊆ Set' holds
+
+Signature: valueOf([Bindings],Press) ≝ Value
+
+Notation: valueOf([Bindings],Press) ≝ Value where:
+- isBindable(Press) holds
+- boundTo([Bindings],Press) ≡ Value
+
+Signature: Symbol ∈ blockedBy([Bindings]) holds
+
+Notation: Press ∈ blockedBy([Bindings]) holds where:
+- not(isBindable(Press) holds)
+- boundTo([Bindings],Press) ≡ _Value
+
+Signature: [Bindings] without Press ≝ [Bindings']
+
+Notation: [Bindings (Press ↦ _Value) Bindings'] without Press ≝ [Bindings Bindings']
+
+Notation: [Bindings] without Press ≝ [Bindings] where:
+- not([Bindings] = [_Bindings (Press ↦ _Value) _Bindings])
+
+Story:
+A fact [Bindings] = [(press({},"KeyA") ↦ "Jump") (press({},"Shift") ↦ "Run") (press({},"KeyW") ↦ "Forward")]
+B require valueOf([Bindings],press({},"KeyW")) ≡ "Forward"
+B require valueOf([Bindings],press({"Shift"},"KeyW")) ≡ "Forward"
+B require not(valueOf([Bindings],press({"Alt"},"KeyA")) ≡ _Value)
+B require isWrong(Bindings (press({"Shift"},"KeyA") ↦ "Dive")) holds
+
+Story:
+A fact [Bindings] = [(press({},"Ctrl") ↦ "Crouch") (press({},"Alt") ↦ "Walk") (press({},"KeyT") ↦ "Talk")]
+B require @blockedBy([Bindings]) ≡ {press({"Ctrl","Alt"},"KeyT")}
+
+Characters: .bindings, .lists, $do, cannotBind, canBind
+
+Todo: manager.lists(Name,Family,Value)
+
+Todo: manager.bindings(Name,Family) returns [Bindings]
+
+Todo: manager$do(KeyCommand) returns done
+
+Todo: manager$do(KeyCommand) throws cannotBind(Press)
+
+Story:
+A fact manager.bindings(Name,Family) returns [_Bindings (_Press ↦ Value) _Bindings]
+B require manager.lists(Name,Family,Value)
+
+Terminology canBind(Name,Family,Binding,[Bindings]):
+A fact Binding = (_Press ↦ Value)
+A fact manager.lists(Name,Family,Value)
+A fact manager.bindings(Name,Family) returns [Bindings']
+A fact [Bindings] = [Bindings' Binding]
+
+Story:
+A fact canBind(Name,Family,(Press ↦ Value),[Bindings])
+B action require manager$do(bind(Name,Family,Press,Value)) returns done
+C after manager.bindings(Name,Family) returns [Bindings]
+
+Story:
+A fact not(canBind(Name,Family,(Press ↦ Value),[_Bindings]))
+B require manager$do(bind(Name,Family,Press,Value)) throws cannotBind(Press)
+
+Story:
+A fact manager.bindings(Name,Family) returns [Bindings]
+A fact [Bindings] without Press ≡ [Bindings']
+B action require manager$do(unbind(Name,Family,Press)) returns done
+C after manager.bindings(Name,Family) returns [Bindings']
+
+Characters: newlyBlocks, $ticksToAcceptBlocked, yes, no
+
+Todo: person$ticksToAcceptBlocked(Set) returns yes
+
+Todo: person$ticksToAcceptBlocked(Set) returns no
+
+Terminology KeyCommand newlyBlocks Set:
+A fact KeyCommand = bind(Name,Family,Press,Value)
+A fact manager.bindings(Name,Family) returns [Bindings]
+A fact canBind(Name,Family,(Press ↦ Value),[Bindings'])
+A fact @blockedBy([Bindings]) ≡ Set'
+A fact @blockedBy([Bindings']) ≡ Set''
+A fact Set'' ∖ Set' ≡ Set
+A fact Set ≠ {}
+
+Define gui$do(KeyCommand) returns done:
+A fact not(KeyCommand newlyBlocks _Set)
+B action propagate manager$do(KeyCommand) returns done
+
+Define gui$do(KeyCommand) returns done:
+A fact KeyCommand newlyBlocks Set
+B action person$ticksToAcceptBlocked(Set) returns yes
+C action propagate manager$do(KeyCommand) returns done
+
+Define gui$do(KeyCommand) returns done:
+A fact KeyCommand newlyBlocks Set
+B action person$ticksToAcceptBlocked(Set) returns no
