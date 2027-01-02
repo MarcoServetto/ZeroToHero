@@ -518,7 +518,7 @@ In the builder the scope of a child runs before the child is added.
   a Pane fits its lines, broken only at maxPerLine: one line by default, a column with .maxPerLine 1;
   a Border fits its regions: north, the row of west, center and east, and south, one above the other.
 
-.fill places a widget larger than its size, on the axes its parent allows: the space a Border gives its region, the space a Pane gives its line.
+.fill places a widget larger than its size, on the axes its parent allows: the space a Border gives its region, the space a Pane gives its line or a placed widget.
 .noFill is the default.
 .fill never changes the size of the widget: the getters return the size, and painters and mouse handlers receive the space they are drawn in as panelWidth and panelHeight.
 
@@ -583,6 +583,11 @@ The line axis runs along a line; the stack axis is the other one, where the line
       mut .lineScroll(Bool): mut Pane;
       mut .stackScroll(Bool): mut Pane;
       mut .centered(Bool): mut Pane;
+      mut .scroll(x: XInt, y: YInt): mut Pane;
+      mut .view: Rect;
+      mut .placeOf[W](w: mut Widget[W]): Rect;
+      mut .place[W](w: mut Widget[W], x: XInt, y: YInt): mut Pane;
+      mut .remove[W](w: mut Widget[W]): mut Pane;
       ...children, gaps, mouse, paint
       }
 
@@ -603,7 +608,31 @@ Every scroll bar of the library, on a Pane, a TextField or a TextArea, is 5 virt
 A press on a scroll bar scrolls and reaches no handler: on the thumb it starts a drag, on the track it moves by one view.
 The wheel scrolls the innermost Pane under the pointer that scrolls on that axis and can still move; shift makes the wheel scroll sideways.
 A Pane keeps its scroll position in virtual pixels when its lines break again.
-Open: the program can not set the scroll position of a Pane, so the program can not scroll a child into view.
+p.view is the visible part of the content of the Pane p, in virtual pixels from the top left corner of that content: its x and y are the scroll position, its width and height are the size of the view.
+p.scroll(x, y) sets the scroll position to the nearest one that the content allows; before the window is open, it sets the scroll position of the first picture.
+p.placeOf(w) is the place of the widget w in the same coordinates as p.view; w is inside p at any depth.
+p.view and p.placeOf(w) take into account every change that the program made before, also a change that is not drawn yet.
+p.view is a deterministic error when p is not shown in the open window, and p.placeOf(w) when w is not shown inside p.
+
+Placing a widget:
+A widget is in at most one place.
+p.place(w, x, y) puts the widget w in the Pane p, from any other place in the window or from out of the window.
+A placed widget is in no line of p: the top left corner of w is at (x, y), in the same coordinates as p.view.
+Another .place moves w.
+p.remove(w) takes the child w of p out of the window; a later .place puts w in the window again.
+p.remove(w).place(w, x, y) does the same as p.place(w, x, y).
+The drag and the focus of a widget end when the next picture of the window does not show that widget.
+These are deterministic errors:
+  .remove of a widget that is not a child of p;
+  .place of a widget in a region of a Border, a Split or Sections, and of the content of the window: a region is never left without its widget;
+  .place of a widget that is p or holds p: a widget is never inside itself;
+  .place of a widget of another window.
+A placed widget with .fill extends from its place to the right edge and to the bottom edge of the view, and is never smaller than its own size.
+The placed widgets are drawn over the children in the lines, and the last one placed is over all the others; the mouse reaches the widget that is drawn on top.
+The content of a Pane holds its lines and its placed widgets: the Pane scrolls to all of that content, and .pack fits it.
+The part of a placed widget that is outside the Pane is clipped, with no warning.
+A widget that the person drags: the handlers of a widget count x and y from where that widget is at the event, so the handlers of a widget that moves in the same drag count from a place that is already old.
+The program moves a copy of the widget, or gives .dragged to the Pane that holds the widget.
 
 Split:
 A Split has two or more regions and a divider between each two neighbouring regions.
@@ -706,8 +735,10 @@ Every rule below about a TextField also holds for a UTextField, and every rule a
       mut .belowBaseline:TextRatio;
       mut .editable(Bool):mut S;
       mut .editable:Bool;
+      mut .focus:mut S;
       mut .textClearsUndo(Bool):mut S;
       mut .textClearsUndo:Bool;
+      mut .select(anchor: Nat, caret: Nat):mut S;
       mut .caret(CaretPainter):mut S;
       }
     _StrEditText[S]:_EditText[S]{
@@ -796,13 +827,14 @@ The committed text is the text of the last commit or of the last .text, .uText, 
 A commit runs .onCommit when the text differs from the committed text, and the text becomes the committed text.
 A commit happens on Enter and on Ctrl+Enter, and when the focus leaves the widget by a press elsewhere, Tab or Shift+Tab.
 A press elsewhere queues the commit first and the handlers of the press after it.
-A widget removed from the window (.clear, a replaced Border region, a new .content) commits nothing.
+A widget removed from the window (.clear, .remove, a replaced Border region, a new .content) commits nothing.
 A new .cleaner, .onEdit, .onCommit or .caret replaces the earlier one; a new .cleaner does not change the text.
 
 Focus:
 At most one TextField or TextArea of a frame has the focus; it receives the keys and shows the caret.
 A press on a TextField or a TextArea gives it the focus and places the caret at the pressed point.
 A press anywhere else in the window takes the focus away; a band and the Fearless corner are part of the window.
+t.focus gives the focus to the text t, also in the scope that builds t; the text that had the focus commits, and the caret of t stays where it is.
 Tab and Shift+Tab, in the widget that has the focus, give the focus to the next and the previous TextField or TextArea of the window, in the order of the tree, from the last back to the first.
 Then each Pane that holds the widget with the focus scrolls by the least amount that shows the widget, from the innermost Pane out; a widget larger than the view of a Pane shows its top left corner.
 Each action of the user on the widget with the focus (a key the widget uses, a typed text, a text of an input method, a press, a drag) then scrolls each Pane that holds the widget by the least amount that shows the caret and the composing text, from the innermost Pane out.
@@ -855,11 +887,12 @@ The close key asks the window to close and the full screen key toggles full scre
       Ctrl+C           copies the selection to the clipboard
       Enter, Ctrl+Enter  commit
       Tab, Shift+Tab   moves the focus
+On macOS, Command does what Ctrl does for X, C, V, A, Z and Y.
 
 While a drag that selects holds the pointer past an edge of the view, on an axis where the view scrolls, every 50 milliseconds the caret moves one displayed line up or down (past the top or the bottom edge), else one grapheme cluster left or right (past the left or the right edge) up to the start or the end of the displayed line, and the view scrolls by the least amount that shows the caret, whether the pointer moves or not.
 The speed does not depend on how far past the edge the pointer is.
 There are no word movements: Ctrl+Left, Ctrl+Backspace and a double click do what Left, Backspace and two clicks do.
-The clipboard is the desk clipboard only, with the same keys on every desk; there is no selection pasted by the middle button.
+The clipboard is the desk clipboard only; there is no selection pasted by the middle button.
 On a widget that is not editable, the user can still focus it, move the caret, select, copy and scroll; the caret is shown.
 
 Open: a key pressed while another window has the keyboard, and still down when the window gets the keyboard.
@@ -880,6 +913,8 @@ With .wrap(True), the default, a line of the text longer than the widget goes on
 A line can also break before and after each space: a space that does not fit at the end of a displayed line starts the next displayed line, as a letter does. A no-break space is a letter.
 After every move of the caret by the user, the view scrolls by the least amount that shows the caret.
 A .text or .uText scrolls the view to show the caret at the end.
+t.select(anchor, caret) sets the anchor and the caret of the text t, counted in unicode scalar values as in a TextEvent, then scrolls the view by the least amount that shows the caret.
+A number larger than the size of the text is a deterministic error.
 .append and .uAppend add at the end, keep the caret and the selection where they are, and move an offset that the new text puts inside a grapheme cluster to the start of that cluster.
 If the view showed the last displayed line before an .append or a .uAppend, it shows the last displayed line after it; otherwise the view does not move.
 An offset that the run of an .append or a .uAppend leaves past the end of the new text goes to its end.
@@ -1118,6 +1153,9 @@ Menus
     Menu:_Styled[Menu]{ .self->this;
       mut .item(mut Scope[MenuItem]):mut Menu;
       mut .separator:mut Menu;
+      mut .background(Color):mut Menu;
+      mut .foreground(Color):mut Menu;
+      mut .highlight(Color):mut Menu;
       }
     MenuItem:_Styled[MenuItem]{ .self->this;
       mut .text(s:Str):mut MenuItem->this.uText(s.u);
@@ -1131,6 +1169,10 @@ Menus
 
 A menu is a column of items and separators.
 The library draws it inside the window, in virtual pixels, over every widget: a light box with a thin border, each item as high as the room of its text plus 6 virtual pixels (24 for a text whose ink fits its line box), each text in the bundled fonts at text height 12.
+The background is the color of the box, the foreground the color of the texts and of the marks, the highlight the color behind the item under the pointer.
+The border, the separators and the items that are not enabled have colors between the foreground and the background.
+On a dark highlight, the text of the item under the pointer has the background color.
+A submenu has its own colors.
 
 Opening a menu:
 w.openMenu(scope) builds a menu with the scope at once, and opens it below the widget w.
@@ -1190,7 +1232,7 @@ Choosing an item:
 Choosing an item without a submenu closes the open menus, then queues its action on the model queue, like the action of a Button.
 Choosing an item with a submenu closes the submenus opened after its menu, then opens the submenu.
 Choosing that item again while its submenu is open closes its submenu.
-The item whose submenu is open is drawn highlighted in grey.
+The item whose submenu is open has a color between the foreground and the background behind it.
 A submenu opens only when its item is chosen: never when the pointer rests on its item, never after a delay.
 
 The keys while a menu is open:
